@@ -510,7 +510,7 @@
   // 키워드 순위 점검
   // ---------------------------------------------------------------------------
   function rankStatusBadge() {
-    const entries = Object.values(state.ranks);
+    const entries = state.keywords.map((k) => state.ranks[k]).filter(Boolean);
     const ok = entries.filter((r) => r.status === "ok").length;
     const err = entries.filter((r) => r.status === "error").length;
     const loading = entries.filter((r) => r.status === "loading").length;
@@ -1915,7 +1915,7 @@
     feedIdeas.push({
       id: "f6",
       title: "오시는 길 · 주차 안내",
-      text: `📍 오시는 길\n\n${addr}\n${p.roadText ? p.roadText.split("\n").filter((l) => l.trim()).slice(0, 3).join("\n") + "\n" : ""}\n⏰ ${hours}\n💬 예약: 네이버 예약 / ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #오시는길`,
+      text: `📍 오시는 길\n\n${addr}\n${(p.roadText ? p.roadText.split("\n").map((l) => l.trim()).filter((l) => { const norm = (x) => String(x).replace(/[\s,]/g, "").replace(/그린네일금천점$/, ""); return l && norm(l) !== norm(addr); }).slice(0, 4).join("\n") + "\n" : "")}\n⏰ ${hours}\n💬 예약: 네이버 예약 / ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #오시는길`,
       reason: "오시는 길과 주차 안내는 실제 방문을 결정하는 고객이 가장 많이 보는 정보입니다. 공영주차장 이름·도보 거리를 한 줄 보태면 더 좋아요.",
     });
     feedIdeas.push({
