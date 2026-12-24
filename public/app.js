@@ -48,7 +48,11 @@
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const num = (v) => {
-    const n = Number(String(v == null ? "" : v).replace(/[^\d.-]/g, ""));
+    let s = String(v == null ? "" : v).trim().replace(/,/g, "");
+    if (!s) return null;
+    s = s.replace(/[^\d.-]/g, "");
+    if (!s || s === "-" || s === "." || s === "-.") return null;
+    const n = Number(s);
     return Number.isFinite(n) ? n : null;
   };
   const fmtInt = (n) => (n == null || !Number.isFinite(Number(n)) ? "–" : Number(n).toLocaleString("ko-KR"));
