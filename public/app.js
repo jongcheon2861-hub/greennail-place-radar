@@ -238,6 +238,7 @@
     checkingAll: false,
     compete: { kw: null, loading: false, competitors: {}, ranAt: null },
     diagnosis: null,
+    seoCopyTexts: {},
   };
 
   // ---------------------------------------------------------------------------
@@ -1181,6 +1182,391 @@
     return REPLACE_CANDIDATES.filter((c) => !taken.includes(normText(c))).slice(0, 2);
   }
 
+  // ---------------------------------------------------------------------------
+  // 스마트플레이스 완성 문구 (실측 플레이스 정보 기반) + 허용문자 검증
+  // ---------------------------------------------------------------------------
+  // 스마트플레이스 입력 허용 문자: 한글·영문·한자·일본어·숫자·로마 숫자·공백/줄바꿈과
+  // -_():&![],.%+~@*^'/?²℃※<> 특수문자. 그 밖(가운뎃점 ·, 화살표 →, 엠대시 —, 곡선 따옴표 등)은 금지.
+  const SMART_PLACE_ALLOWED_SPECIAL = "-_():&![],.%+~@*^'/?²℃※<>";
+  const SMART_PLACE_REPLACE_MAP = {
+    "·": ",", "•": ",", "ㆍ": ",", "→": ">", "⇒": ">", "—": "-", "–": "-", "−": "-",
+    "‘": "'", "’": "'", "“": "'", "”": "'", '"': "'", "…": "...", "×": "x",
+    "（": "(", "）": ")", "！": "!", "？": "?", "：": ":", "，": ",", "．": ".",
+  };
+  // API 값이 비어 있을 때만 쓰는 기준값(2026-12-24 실측 플레이스 기준)
+  const SMART_PLACE_FALLBACK = {
+    district: "금천구",
+    neighborhood: "독산동",
+    name: "그린네일 금천점",
+    roadLine: "서울 금천구 독산로74길 6, 1층",
+    jibunLine: "독산동 1020-3",
+    hours: "매일 10:00~21:00",
+    stationExit: "독산역 1번 출구",
+    stationMin: "25",
+    stationKm: "1.5km",
+    postOffice: "독산동 우체국",
+    postOfficeMin: "5",
+    parkingName: "독산4동공영주차장",
+    parkingAddr: "독산로78다길 9",
+    parkingMin: "3",
+    landmark: "선문고 옆",
+  };
+
+  function isAllowedSmartPlaceChar(ch) {
+    if (ch == null || ch === "") return true;
+    if (ch === " " || ch === "\n" || ch === "\r" || ch === "\t") return true;
+    const cp = ch.codePointAt(0);
+    if (cp >= 0x30 && cp <= 0x39) return true; // 숫자
+    if (cp >= 0x41 && cp <= 0x5a) return true; // 영문 대문자
+    if (cp >= 0x61 && cp <= 0x7a) return true; // 영문 소문자
+    if (cp >= 0xac00 && cp <= 0xd7a3) return true; // 한글 완성형
+    if (cp >= 0x1100 && cp <= 0x11ff) return true; // 한글 자모
+    if (cp >= 0x3130 && cp <= 0x318f) return true; // 한글 호환 자모
+    if (cp >= 0x4e00 && cp <= 0x9fff) return true; // 한자
+    if (cp >= 0x3400 && cp <= 0x4dbf) return true; // 한자 확장 A
+    if (cp >= 0x3040 && cp <= 0x30ff) return true; // 히라가나·가타카나(일본어)
+    if (cp >= 0x2160 && cp <= 0x216f) return true; // 로마 숫자 Ⅰ~Ⅿ
+    if (cp >= 0x2170 && cp <= 0x217f) return true; // 로마 숫자 ⅰ~ⅿ
+    return SMART_PLACE_ALLOWED_SPECIAL.indexOf(ch) >= 0;
+  }
+
+  // 비허용 문자를 찾아 문자·유니코드·개수로 돌려준다(0건이면 허용문자 OK).
+  function findDisallowedChars(text) {
+    const out = [];
+    const seen = {};
+    Array.from(String(text == null ? "" : text)).forEach((ch) => {
+      if (isAllowedSmartPlaceChar(ch)) return;
+      if (!seen[ch]) {
+        seen[ch] = { ch, code: "U+" + ch.codePointAt(0).toString(16).toUpperCase().padStart(4, "0"), count: 0 };
+        out.push(seen[ch]);
+      }
+      seen[ch].count++;
+    });
+    return out;
+  }
+
+  // 복사되는 모든 완성 문구에 적용하는 안전 필터: 비허용 문자를 허용 문자로 바꾸거나 지운다.
+  function sanitizeSmartPlaceText(text) {
+    const s = Array.from(String(text == null ? "" : text))
+      .map((ch) => (isAllowedSmartPlaceChar(ch) ? ch : SMART_PLACE_REPLACE_MAP[ch] != null ? SMART_PLACE_REPLACE_MAP[ch] : ""))
+      .join("");
+    return s.replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
+  }
+
+  function smartPlaceCharCount(text) {
+    return Array.from(String(text == null ? "" : text)).length;
+  }
+
+  function escapeRegExp(s) {
+    return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  // 플레이스 실측값(이름·주소·영업시간·오시는 길 원문)에서 문구에 넣을 값을 뽑는다.
+  function buildPlaceCopyContext(place) {
+    const pl = place || {};
+    const F = SMART_PLACE_FALLBACK;
+    const address = String(pl.address || "").trim();
+    const roadAddress = String(pl.roadAddress || "").trim();
+    const roadText = String(pl.roadText || "");
+    const name = String(pl.name || "").trim() || F.name;
+    const tokens = address.split(/\s+/).filter(Boolean);
+    const district = tokens.find((t) => /[가-힣]구$/.test(t)) || tokens.find((t) => /[가-힣]+(시|군)$/.test(t)) || F.district;
+    const neighborhood = tokens.find((t) => /[가-힣]동$/.test(t)) || F.neighborhood;
+    const jibunNum = tokens.find((t) => /^\d+(?:-\d+)?$/.test(t)) || "";
+    const jibunLine = jibunNum ? `${neighborhood} ${jibunNum}` : F.jibunLine;
+    let roadLine = roadAddress.replace(new RegExp("\\s*" + escapeRegExp(name) + "\\s*$"), "").trim();
+    roadLine = roadLine.replace(/([^,\s])\s+(?=\d+층(?:\s|$))/, "$1, ");
+    if (!roadLine) roadLine = F.roadLine;
+    const hours = String(pl.hoursSummary || "").trim() || F.hours;
+
+    // 오시는 길 원문에서 역·우체국·주차 안내를 실측 추출(문구에 없으면 기준값 유지)
+    let stationExit = F.stationExit, stationMin = F.stationMin, stationKm = F.stationKm;
+    const st = roadText.match(/([가-힣0-9]+역\s*\d+번\s*출구)에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분(?:\s*\(\s*([0-9.]+\s*km)\s*\))?/);
+    if (st) {
+      stationExit = st[1].replace(/\s+/g, " ").trim();
+      stationMin = st[2];
+      if (st[3]) stationKm = st[3].replace(/\s+/g, "");
+    }
+    let postOffice = F.postOffice, postOfficeMin = F.postOfficeMin;
+    const po = roadText.match(/([가-힣]+우체국)에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분/);
+    if (po) {
+      postOffice = po[1];
+      postOfficeMin = po[2];
+    }
+    let parkingName = F.parkingName, parkingAddr = F.parkingAddr, parkingMin = F.parkingMin;
+    const pk = roadText.match(/([가-힣0-9]+공영주차장)\s*\(\s*([^),]+?)\s*(?:,\s*도보\s*(?:약\s*)?([0-9.]+)\s*분)?\s*\)/);
+    if (pk) {
+      parkingName = pk[1];
+      parkingAddr = pk[2].trim();
+      if (pk[3]) parkingMin = pk[3];
+    }
+    const parkingArea = parkingName.replace(/공영주차장$/, "").trim();
+    const regionList = [];
+    [district, neighborhood, "시흥동", "가산동"].forEach((r) => {
+      if (r && regionList.indexOf(r) < 0) regionList.push(r);
+    });
+    return { district, neighborhood, name, roadLine, jibunLine, hours, stationExit, stationMin, stationKm, postOffice, postOfficeMin, parkingName, parkingAddr, parkingMin, parkingArea, landmark: F.landmark, regionList };
+  }
+
+  function isGenericServiceKeyword(kw) {
+    const nk = normText(kw);
+    if (!nk) return false;
+    const hasRegion = REGION_WORDS.some((r) => nk.includes(r));
+    const hasService = SERVICE_WORDS.some((s) => nk.includes(s));
+    return hasService && !hasRegion;
+  }
+
+  // 현재 대표 키워드에서 일반명(네일·네일샵 등)을 감지해 지역+시술 조합으로 채운 교체안을 만든다.
+  function buildKeywordReplacePlan(place, ctx) {
+    const c = ctx || buildPlaceCopyContext(place);
+    const rawList = ((place && place.keywordList) || []).map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5);
+    const isEmpty = rawList.length === 0;
+    const kwList = rawList;
+    const generic = kwList.filter((k) => isGenericServiceKeyword(k));
+    const pool = [`${c.neighborhood}네일`, `${c.neighborhood}젤네일`, `${c.district}네일`, `${c.district}젤네일`];
+    // 5번째 자리: 현재 목록에 있는 다른 ‘~동네일’ 실측 키워드(예: 시흥동네일)를 살리고, 없으면 시흥동네일
+    const extra = kwList.find((k) => {
+      const nk = normText(k);
+      return /^[가-힣]+동네일$/.test(nk) && pool.every((x) => normText(x) !== nk);
+    });
+    if (extra) pool.push(extra);
+    else if (pool.every((x) => normText(x) !== normText("시흥동네일"))) pool.push("시흥동네일");
+
+    let basic;
+    if (isEmpty) {
+      basic = pool.slice(0, 5);
+    } else {
+      const used = {};
+      kwList.forEach((k) => {
+        if (!isGenericServiceKeyword(k)) used[normText(k)] = true;
+      });
+      const queue = pool.filter((x) => !used[normText(x)]);
+      let qi = 0;
+      basic = kwList.map((k) => {
+        if (!isGenericServiceKeyword(k)) return k;
+        while (qi < queue.length && used[normText(queue[qi])]) qi++;
+        const pick = queue[qi] || `${c.district}네일`;
+        used[normText(pick)] = true;
+        qi++;
+        return pick;
+      });
+      if (generic.length) {
+        // 교체안은 기준 순서(동네일 · 동젤네일 · 구네일 · 구젤네일 · 5번째)로 정돈하고, 기준 밖의 기존 좋은 키워드는 뒤에 남긴다.
+        const ordered = [];
+        pool.forEach((x) => {
+          const hit = basic.find((k) => normText(k) === normText(x));
+          if (hit && ordered.indexOf(hit) < 0) ordered.push(hit);
+        });
+        basic.forEach((k) => {
+          if (ordered.indexOf(k) < 0) ordered.push(k);
+        });
+        basic = ordered.slice(0, 5);
+      }
+    }
+    // 웨딩 강조 대안: 시흥동네일 자리에 ‘구+웨딩네일’
+    const weddingKw = `${c.district}웨딩네일`;
+    const wedding = basic.slice();
+    let weddingFrom = null;
+    if (!wedding.some((k) => normText(k) === normText(weddingKw))) {
+      let wi = wedding.findIndex((k) => normText(k) === normText("시흥동네일"));
+      if (wi < 0) wi = wedding.length >= 5 ? 4 : wedding.length - 1;
+      if (wi >= 0) {
+        weddingFrom = wedding[wi];
+        wedding[wi] = weddingKw;
+      }
+    }
+    return { kwList, generic, basic, wedding, weddingKw, weddingFrom, hasGeneric: generic.length > 0, isEmpty };
+  }
+
+  // 완성 문구 5종(키워드 기본형·대안 / 소개글 / 오시는 길 / 홍보문구 / 상세 소개 제목·설명)을 만든다.
+  function buildSmartPlaceCopy(place) {
+    const p = place || {};
+    const ctx = buildPlaceCopyContext(p);
+    const kwPlan = buildKeywordReplacePlan(p, ctx);
+    const items = [];
+
+    const kwItem = (id, title, kwArr, note) => ({
+      id,
+      title,
+      kind: "keywords",
+      text: kwArr.join("\n"),
+      count: kwArr.length,
+      countLimit: 5,
+      limit: null,
+      note,
+      patch: { keywordList: kwArr },
+    });
+
+    const genericNote = kwPlan.hasGeneric
+      ? `현재 대표 키워드의 일반명(${kwPlan.generic.map((k) => "‘" + k + "’").join(", ")})을 지역+시술 조합으로 바꾼 5개입니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요.`
+      : kwPlan.isEmpty
+        ? "플레이스 대표 키워드가 비어 있어 지역+시술 조합 5개를 제안합니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요."
+        : "현재 대표 키워드가 모두 지역+시술 조합이에요. 그대로 유지하면 됩니다.";
+    items.push(kwItem("kw-basic", kwPlan.hasGeneric ? "① 대표 키워드 교체 완성본 (기본형)" : "① 대표 키워드 5개 (지역+시술 조합)", kwPlan.basic, genericNote));
+    if (kwPlan.weddingFrom && kwPlan.wedding.join("\n") !== kwPlan.basic.join("\n")) {
+      items.push(
+        kwItem("kw-wedding", `① 대안 — 웨딩 강조형 (${kwPlan.weddingFrom} 자리에 ${kwPlan.weddingKw})`, kwPlan.wedding, "웨딩 상담·웨딩 시즌을 강조하고 싶을 때 기본형 대신 쓰는 대안입니다. 기본형과 대안 중 하나만 적용하세요.")
+      );
+    }
+
+    const intro = `${ctx.district} ${ctx.neighborhood} 1인 네일샵 ${ctx.name}입니다. 100% 예약제 1:1 맞춤 시술로 기본 젤네일부터 자석젤, 시럽젤, 프렌치, 그라데이션, 글리터, 플라워아트, 트위드네일, 캐릭터아트까지 취향대로 합니다. 이달의 아트와 컬러 변경 가능, 발 페디큐어, 속눈썹 연장 함께 가능. 웨딩네일은 본식 전 상담 후 드레스에 맞춰 제안. 꼼꼼한 큐티클 케어와 예쁜 쉐입, 오래 가는 고급 젤 사용, 시술 도구 철저 소독. 당일 예약, 주말 영업 가능. 위치: ${ctx.roadLine} (${ctx.jibunLine}), ${ctx.landmark}, ${ctx.postOffice} 도보 ${ctx.postOfficeMin}분, ${ctx.stationExit} 도보 ${ctx.stationMin}분(${ctx.stationKm}). 주차: 전용 주차장 없음, ${ctx.parkingName}(${ctx.parkingAddr})에서 도보 ${ctx.parkingMin}분. 예약: 네이버 예약, 네이버 톡톡, 스마트콜, 예약금 2만 원, 시술일 2일 전까지 변경/취소 가능. 영업시간: ${ctx.hours}`;
+
+    const road = `${ctx.roadLine} ${ctx.name} / ${ctx.neighborhood} 먹자골목 맞은편, 선문고 옆에 있습니다. ${ctx.postOffice}에서 도보 약 ${ctx.postOfficeMin}분, ${ctx.stationExit}에서 도보 약 ${ctx.stationMin}분(${ctx.stationKm}) 거리입니다. ※ 매장 전용 주차장은 없습니다. 자가용 이용 시 가장 가까운 ${ctx.parkingName}(${ctx.parkingAddr}, 도보 약 ${ctx.parkingMin}분)을 이용해 주세요. ${ctx.regionList.join(", ")} 인근에서 젤네일, 웨딩네일, 속눈썹 연장을 찾고 계시다면 편하게 방문해 주세요. 예약 및 문의는 네이버 예약 또는 인스타그램 프로필 링크를 이용해 주세요.`;
+
+    const promo = `${ctx.neighborhood} 젤네일, 웨딩네일, 속눈썹 1:1 예약제, 주말 영업, ${ctx.parkingArea} 공영주차장 ${ctx.parkingMin}분`;
+    const title = `${ctx.neighborhood} 젤네일 웨딩네일 1인샵 ${ctx.name}`;
+
+    const curDescLen = smartPlaceCharCount(String(p.description || ""));
+    const curRoadLen = smartPlaceCharCount(String(p.roadText || ""));
+    const introNote = `현재 플레이스 소개글은 ${curDescLen}자${curDescLen > 600 ? " (600자 제한 초과)" : ""}입니다. 이 완성본은 ${smartPlaceCharCount(intro)}자입니다. 스마트플레이스 → 정보 탭 → 소개글(또는 상세 소개 설명)에 붙여넣으세요.`;
+    const roadNote = `현재 오시는 길 등록 내용은 ${curRoadLen}자입니다. 이 완성본은 ${smartPlaceCharCount(road)}자입니다. 스마트플레이스 → 정보 탭 → 오시는 길에 붙여넣으세요.`;
+
+    items.push({ id: "intro", title: "② 소개글 완성본 (소개글 · 상세 소개 설명 600자 제한 겸용)", kind: "text", text: intro, limit: 600, note: introNote, patch: { description: intro } });
+    items.push({ id: "road", title: "③ 오시는 길 완성본", kind: "text", text: road, limit: null, note: roadNote, patch: { roadText: road } });
+    items.push({ id: "promo", title: "④ 홍보문구 (50자 제한)", kind: "text", text: promo, limit: 50, note: "스마트플레이스 → 정보 탭 → 홍보문구에 붙여넣으세요. 50자 제한입니다.", patch: null });
+    items.push({ id: "title", title: "⑤ 상세 소개 제목 (40자 제한)", kind: "text", text: title, limit: 40, note: "스마트플레이스 상세 소개 제목 칸에 붙여넣으세요. 40자 제한입니다.", patch: null });
+    items.push({ id: "desc", title: "⑤ 상세 소개 설명 (600자 제한 · ②와 같은 문구)", kind: "text", text: intro, limit: 600, note: "상세 소개 ‘설명’ 칸에는 ② 소개글 완성본과 같은 문구를 그대로 넣습니다. 600자 제한입니다.", patch: { description: intro } });
+
+    return { ctx, kwPlan, items };
+  }
+
+  // 완성 문구를 적용한 뒤의 상태를 가정해 실제 SEO 채점 함수로 점수를 다시 계산한다.
+  function simulateDiagnosisWith(patch) {
+    if (!state.place) return null;
+    const p2 = Object.assign({}, state.place, patch || {});
+    return computeDiagnosis(p2, state.feeds);
+  }
+
+  function diagnosisItemOk(diag, catKey, label) {
+    if (!diag || !diag.cats) return null;
+    const c = diag.cats.find((x) => x.key === catKey);
+    if (!c) return null;
+    const it = (c.items || []).find((x) => x.label === label);
+    return it ? !!it.ok : null;
+  }
+
+  function renderSeoCopyCard() {
+    const box = $("seoCopyList");
+    const badge = $("seoCopyValidBadge");
+    const summary = $("seoCopySummary");
+    const audit = $("seoCopyAudit");
+    if (!box) return;
+    const p = state.place;
+    const diag = state.diagnosis;
+    if (!p || !diag) {
+      box.innerHTML = `<div class="empty">플레이스 정보를 불러오면 실측값으로 만든 완성 문구가 표시됩니다.</div>`;
+      if (badge) {
+        badge.textContent = "검증 전";
+        badge.className = "badge b-idle";
+      }
+      if (summary) summary.textContent = "플레이스 정보를 불러오면 실측값으로 완성 문구를 만듭니다.";
+      if (audit) audit.textContent = "";
+      return;
+    }
+    const base = diag.total;
+    const copy = buildSmartPlaceCopy(p);
+    const rows = copy.items.map((it) => {
+      const text = sanitizeSmartPlaceText(it.text);
+      const bad = findDisallowedChars(text);
+      const len = smartPlaceCharCount(text);
+      const kwCount = it.kind === "keywords" ? text.split("\n").filter(Boolean).length : null;
+      const overLimit = it.limit != null && len > it.limit;
+      const overCount = it.countLimit != null && kwCount != null && kwCount > it.countLimit;
+      const hasId = text.indexOf(STORE.id) >= 0;
+      let sim = null, after = null, delta = null;
+      if (it.patch) {
+        sim = simulateDiagnosisWith(it.patch);
+        if (sim) {
+          after = sim.total;
+          delta = after - base;
+        }
+      }
+      let note = it.note || "";
+      const combining = diagnosisItemOk(sim, "cat2", "지역+시술 결합 표현");
+      if ((it.id === "intro" || it.id === "desc") && combining === false) {
+        note += ` 이 문구에는 ‘지역+시술 결합 표현’(예: ${copy.ctx.neighborhood}네일처럼 붙여 쓴 형태)이 없어 그 항목은 그대로 남아요. 첫 문장에 한 번 넣으면 보완됩니다.`;
+      }
+      return Object.assign({}, it, { text, bad, len, count: kwCount, over: overLimit || overCount, hasId, sim, after, delta, note });
+    });
+
+    let disallowedTotal = 0, overTotal = 0, idTotal = 0;
+    rows.forEach((r) => {
+      disallowedTotal += r.bad.length;
+      if (r.over) overTotal++;
+      if (r.hasId) idTotal++;
+    });
+    const okAll = disallowedTotal === 0 && overTotal === 0 && idTotal === 0;
+    if (badge) {
+      badge.textContent = okAll ? "허용문자 OK · 비허용 0건" : `비허용 ${disallowedTotal}건 · 제한 초과 ${overTotal}건`;
+      badge.className = `badge ${okAll ? "b-ok" : "b-bad"}`;
+    }
+
+    // 모두 적용(기본형 키워드 + 소개글 + 오시는 길) 시 실제 점수 재계산
+    const combined = {};
+    ["kw-basic", "intro", "road"].forEach((id) => {
+      const r = rows.find((x) => x.id === id);
+      if (r && r.patch) Object.assign(combined, r.patch);
+    });
+    const allSim = simulateDiagnosisWith(combined);
+    const allAfter = allSim ? allSim.total : null;
+    const allDelta = allAfter != null ? allAfter - base : null;
+    if (summary) {
+      const dTxt = allDelta == null ? "" : allDelta > 0 ? ` (+${allDelta}점)` : allDelta < 0 ? ` (${allDelta}점)` : " (변화 없음)";
+      summary.innerHTML = `<div>현재 <b>${base}점</b> → 완성 문구 모두 적용 시 <b>${allAfter != null ? allAfter + "점" : "–"}</b>${dTxt} <span class="sf">· 자체 추정 · ① 기본형 기준</span></div><div class="sf">실측 기준: 대표 키워드 ${copy.kwPlan.kwList.length}개 · 메뉴 ${(p.menus || []).length}개 · 영업시간 ${esc(copy.ctx.hours)} · 주소 ${esc(copy.ctx.roadLine)}</div>`;
+    }
+
+    box.innerHTML = rows
+      .map((r) => {
+        let scoreBadge;
+        if (r.patch && r.after != null) {
+          const cls = r.delta > 0 ? "b-ok" : r.delta < 0 ? "b-warn" : "b-idle";
+          const dTxt = r.delta > 0 ? ` (+${r.delta}점)` : r.delta < 0 ? ` (${r.delta}점)` : " (변화 없음)";
+          scoreBadge = `<span class="badge ${cls}">현재 ${base}점 → 적용 후 ${r.after}점${dTxt}</span>`;
+        } else {
+          scoreBadge = `<span class="badge b-idle">100점 채점 항목 밖 (점수 변화 없음)</span>`;
+        }
+        let lenBadge;
+        if (r.kind === "keywords") {
+          lenBadge = `<span class="badge ${r.over ? "b-bad" : "b-ok"}">키워드 ${r.count}/${r.countLimit}개 · ${r.len}자</span>`;
+        } else if (r.limit != null) {
+          lenBadge = `<span class="badge ${r.over ? "b-bad" : "b-ok"}">${r.len}/${r.limit}자</span>`;
+        } else {
+          lenBadge = `<span class="badge b-idle">${r.len}자</span>`;
+        }
+        const allowedBadge = r.bad.length
+          ? `<span class="badge b-bad">비허용 ${r.bad.reduce((a, x) => a + x.count, 0)}건 (${r.bad.map((x) => esc(x.ch) + " " + x.code).join(", ")})</span>`
+          : `<span class="badge b-ok">허용문자 OK</span>`;
+        const idBadge = r.hasId ? `<span class="badge b-bad">플레이스 ID 포함</span>` : "";
+        const body =
+          r.kind === "keywords"
+            ? `<div class="chip-row">${r.text.split("\n").filter(Boolean).map((k) => `<span class="seo-kw-chip">${esc(k)}</span>`).join("")}</div>`
+            : `<p class="copy-text">${esc(r.text)}</p>`;
+        return `<div class="copy-block seo-copy-block">
+          <div class="copy-block-top"><h4>${esc(r.title)}</h4><button type="button" class="copy-btn" data-seo-copy-id="${esc(r.id)}">바로 복사</button></div>
+          <div class="seo-copy-badges">${scoreBadge}${lenBadge}${allowedBadge}${idBadge}</div>
+          ${body}
+          ${r.note ? `<p class="tiny">${esc(r.note)}</p>` : ""}
+        </div>`;
+      })
+      .join("");
+
+    state.seoCopyTexts = {};
+    rows.forEach((r) => {
+      state.seoCopyTexts[r.id] = r.text;
+    });
+    box.querySelectorAll("[data-seo-copy-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-seo-copy-id");
+        const text = (state.seoCopyTexts || {})[id];
+        if (text != null) copyText(text, btn);
+      });
+    });
+
+    if (audit) {
+      audit.textContent = `자동 검증 — 복사 문구 ${rows.length}종: 비허용 문자 ${disallowedTotal}건 · 글자수 제한 초과 ${overTotal}건 · 플레이스 ID 노출 ${idTotal}건 · ${rows.map((r) => `${r.id} ${r.len}자`).join(" · ")}`;
+    }
+  }
+
   function computeDiagnosis(place, feeds) {
     if (!place) return null;
     const desc = place.description || "";
@@ -1624,6 +2010,7 @@
       renderRing($("seoRing"), 0, 100);
       if (quickBox) quickBox.innerHTML = `<div class="empty">플레이스 정보를 불러오면 표시됩니다.</div>`;
       if (steadyBox) steadyBox.innerHTML = "";
+      renderSeoCopyCard();
       return;
     }
     $("seoTotal").innerHTML = `${diag.total}<small>/100</small>`;
@@ -1696,6 +2083,7 @@
       fixesBox.innerHTML = `<div class="notice-box info">큰 보완 포인트가 없어요. 지금처럼 소식·사진·리뷰를 꾸준히 챙겨 주세요.</div>`;
     }
 
+    renderSeoCopyCard();
     renderChecklists();
     renderReviewTrend();
   }
