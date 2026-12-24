@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3B37"/>
+      <stop offset="0.55" stop-color="#0F766E"/>
+      <stop offset="1" stop-color="#0D9488"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.86" cy="0.08" r="0.55">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <g transform="translate(80,84)">
+    <rect width="92" height="92" rx="26" fill="#ffffff" fill-opacity="0.16"/>
+    <path d="M46 18l9 21 21 7-21 6-9 22-9-22-21-6 21-7z" fill="none" stroke="#ffffff" stroke-width="5" stroke-linejoin="round"/>
+    <circle cx="72" cy="70" r="6" fill="#ffffff"/>
+  </g>
+  <text x="80" y="255" font-family="Pretendard, 'Noto Sans KR', sans-serif" font-size="72" font-weight="800" fill="#ffffff" letter-spacing="-2">그린네일 플레이스 레이더</text>
+  <text x="80" y="330" font-family="Pretendard, 'Noto Sans KR', sans-serif" font-size="34" font-weight="600" fill="#ffffff" fill-opacity="0.88">독산동 · 금천구 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</text>
+  <g font-family="Pretendard, 'Noto Sans KR', sans-serif" font-size="26" font-weight="700" fill="#ffffff">
+    <rect x="80" y="400" width="240" height="66" rx="18" fill="#ffffff" fill-opacity="0.15"/>
+    <text x="106" y="441">키워드 순위 점검</text>
+    <rect x="340" y="400" width="240" height="66" rx="18" fill="#ffffff" fill-opacity="0.15"/>
+    <text x="366" y="441">경쟁 샵 비교</text>
+    <rect x="600" y="400" width="230" height="66" rx="18" fill="#ffffff" fill-opacity="0.15"/>
+    <text x="626" y="441">SEO 정밀진단</text>
+    <rect x="850" y="400" width="270" height="66" rx="18" fill="#ffffff" fill-opacity="0.15"/>
+    <text x="876" y="441">광고 성과 · 최적화</text>
+  </g>
+  <text x="80" y="560" font-family="Pretendard, 'Noto Sans KR', sans-serif" font-size="26" font-weight="600" fill="#ffffff" fill-opacity="0.72">네이버와 무관한 비공식 참고용 진단 도구 · 그린네일 금천점(플레이스 1918544219)</text>
+</svg>
