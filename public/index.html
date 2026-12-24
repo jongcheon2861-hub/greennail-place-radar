@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>그린네일 플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</title>
+<meta name="description" content="그린네일 금천점(네이버 플레이스 1918544219)의 키워드별 지도 검색 순위, 경쟁 샵 비교, 플레이스 SEO 정밀진단, 실행 도우미, 광고 성과·최적화까지 한 화면에서 점검하는 무료 진단 도구입니다.">
+<meta name="keywords" content="그린네일 금천점, 네이버 플레이스 순위, 독산동 네일, 금천구 젤네일, 플레이스 SEO, 플레이스 광고, 최적화">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#0F766E">
+<link rel="canonical" href="https://greennail-place-radar.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="그린네일 플레이스 레이더">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:title" content="그린네일 플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단">
+<meta property="og:description" content="키워드별 지도 검색 순위, 경쟁 샵 비교, 플레이스 SEO 정밀진단, 실행 도우미, 광고 최적화를 한 화면에서.">
+<meta property="og:url" content="https://greennail-place-radar.vercel.app/">
+<meta property="og:image" content="https://greennail-place-radar.vercel.app/og-cover.svg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="그린네일 플레이스 레이더">
+<meta name="twitter:description" content="네이버 플레이스 순위 · 경쟁 샵 비교 · SEO 진단 · 광고 최적화">
+<meta name="twitter:image" content="https://greennail-place-radar.vercel.app/og-cover.svg">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "WebApplication",
+  "name": "그린네일 플레이스 레이더",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Web",
+  "inLanguage": "ko",
+  "description": "네이버 플레이스의 키워드별 지도 검색 순위, 경쟁 샵 비교, SEO 진단, 광고 최적화를 점검하는 비공식 참고용 도구",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" }
+}
+</script>
+<style>
+:root {
+  --ground: #F2F6F5;
+  --card: #FFFFFF;
+  --fill: #EDF3F2;
+  --line: #DCE7E5;
+  --text: #0F1F1D;
+  --quiet: #4E6562;
+  --faint: #8AA09D;
+  --key: #0F766E;
+  --key-2: #0EA5A5;
+  --key-soft: rgba(15, 118, 110, 0.10);
+  --on-key: #FFFFFF;
+  --green: #059669;
+  --green-bg: rgba(5, 150, 105, 0.12);
+  --amber: #B45309;
+  --amber-bg: rgba(217, 119, 6, 0.13);
+  --red: #DC2626;
+  --red-bg: rgba(220, 38, 38, 0.10);
+  --blue: #0369A1;
+  --blue-bg: rgba(3, 105, 161, 0.11);
+  --violet: #6D28D9;
+  --violet-bg: rgba(109, 40, 217, 0.10);
+  --shadow: 0 1px 2px rgba(15, 31, 29, 0.04), 0 10px 28px rgba(15, 31, 29, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #0B1514;
+    --card: #13211F;
+    --fill: rgba(255, 255, 255, 0.06);
+    --line: rgba(255, 255, 255, 0.10);
+    --text: #EEF5F3;
+    --quiet: #A3B9B6;
+    --faint: #6E8683;
+    --key: #2DD4BF;
+    --key-2: #5EEAD4;
+    --key-soft: rgba(45, 212, 191, 0.16);
+    --on-key: #06201D;
+    --green: #34D399;
+    --green-bg: rgba(52, 211, 153, 0.15);
+    --amber: #FBBF24;
+    --amber-bg: rgba(251, 191, 36, 0.15);
+    --red: #FB7185;
+    --red-bg: rgba(251, 113, 133, 0.15);
+    --blue: #38BDF8;
+    --blue-bg: rgba(56, 189, 248, 0.15);
+    --violet: #C4B5FD;
+    --violet-bg: rgba(167, 139, 250, 0.16);
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--ground); color: var(--text);
+  font-family: Pretendard, "Noto Sans KR", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all; overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+body { padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+a { color: var(--key); }
+button {
+  appearance: none; border: 0; cursor: pointer; font: inherit; font-size: 14px; font-weight: 600;
+  min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--fill); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform 120ms ease-out, opacity 120ms ease-out;
+  text-decoration: none;
+}
+button:active { transform: scale(0.97); }
+button:disabled { opacity: 0.45; cursor: default; }
+.btn-key { background: var(--key); color: var(--on-key); }
+.btn-ghost { background: var(--fill); color: var(--text); }
+.btn-line { background: transparent; border: 1px solid var(--line); color: var(--text); }
+.btn-sm { min-height: 36px; padding: 0 12px; font-size: 13px; border-radius: 999px; }
+.btn-sm.btn-key, .btn-sm.btn-line { border-radius: 999px; }
+.glyph { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hidden { display: none !important; }
+
+.wrap { max-width: 1080px; margin: 0 auto; padding: 20px 20px 0; display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 560px) { .wrap { padding: 14px 12px 0; gap: 12px; } }
+
+/* Header */
+.site-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: inherit; text-decoration: none; }
+.brand-mark {
+  width: 42px; height: 42px; border-radius: 14px;
+  background: linear-gradient(135deg, #134E4A 0%, #0F766E 52%, #10B981 100%);
+  color: #FFFFFF; display: grid; place-items: center; flex-shrink: 0;
+}
+.brand-mark svg { width: 23px; height: 23px; }
+.brand h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+.brand-sub { margin: 2px 0 0; font-size: 12px; color: var(--quiet); }
+.head-pill { flex-shrink: 0; font-size: 12px; font-weight: 700; color: var(--key); background: var(--key-soft); padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+@media (max-width: 640px) { .brand-sub { font-size: 11.5px; } .head-pill { display: none; } }
+
+/* Hero store card */
+.hero {
+  background: linear-gradient(135deg, #0B3B37 0%, #0F766E 55%, #0D9488 100%);
+  color: #FFFFFF; border-radius: 22px; padding: 22px; display: flex; flex-direction: column; gap: 16px;
+  overflow: hidden; position: relative;
+}
+.hero::after {
+  content: ""; position: absolute; right: -70px; top: -70px; width: 240px; height: 240px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,255,255,0.16), rgba(255,255,255,0) 70%); pointer-events: none;
+}
+@media (max-width: 560px) { .hero { padding: 17px; border-radius: 18px; } }
+.hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; position: relative; z-index: 1; }
+.hero-kicker { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: 0.02em; color: rgba(255,255,255,0.8); }
+.hero-title { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.3; letter-spacing: -0.02em; }
+@media (max-width: 560px) { .hero-title { font-size: 21px; } }
+.hero-meta { margin: 5px 0 0; font-size: 13px; line-height: 1.55; color: rgba(255,255,255,0.82); }
+.hero-badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.h-badge { display: inline-flex; align-items: center; gap: 4px; background: rgba(255,255,255,0.16); color: #fff; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; }
+.h-badge.warn { background: rgba(251, 191, 36, 0.32); }
+.h-badge.bad { background: rgba(251, 113, 133, 0.34); }
+.hero-refresh { background: rgba(255,255,255,0.18); color: #fff; min-height: 38px; padding: 0 12px; border-radius: 999px; font-size: 12.5px; flex-shrink: 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; position: relative; z-index: 1; }
+@media (max-width: 620px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { background: rgba(255,255,255,0.13); border-radius: 14px; padding: 11px 12px; min-width: 0; }
+.kpi-lbl { font-size: 12px; color: rgba(255,255,255,0.78); }
+.kpi-val { margin-top: 4px; font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; }
+.kpi-val small { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.78); margin-left: 2px; }
+.kpi-sub { margin-top: 4px; font-size: 11.5px; color: rgba(255,255,255,0.72); line-height: 1.4; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 8px; position: relative; z-index: 1; }
+.hero-btn { background: #FFFFFF; color: #0B3B37; min-height: 44px; padding: 0 16px; border-radius: 12px; font-weight: 800; font-size: 14px; }
+.hero-btn.ghost { background: rgba(255,255,255,0.16); color: #FFFFFF; font-weight: 700; }
+a.hero-btn, a.hero-btn.ghost { text-decoration: none; display: inline-flex; align-items: center; }
+.hero-err { margin: 0; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.3); border-radius: 12px; padding: 10px 13px; font-size: 13px; line-height: 1.5; color: #fff; position: relative; z-index: 1; }
+
+/* Tabs */
+.tabs { display: flex; gap: 6px; overflow-x: auto; min-width: 0; padding: 4px; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { flex: 1 0 auto; min-height: 40px; padding: 0 14px; border-radius: 10px; background: transparent; color: var(--quiet); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.tab.active { background: var(--key); color: var(--on-key); }
+
+/* Cards */
+.card { background: var(--card); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 14px; box-shadow: var(--shadow); min-width: 0; }
+@media (max-width: 560px) { .card { padding: 15px; border-radius: 16px; } }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.card-title { margin: 0; font-size: 16.5px; font-weight: 800; letter-spacing: -0.01em; }
+.card-note { margin: 0; font-size: 13px; color: var(--quiet); line-height: 1.6; }
+.card-note b { color: var(--text); }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 720px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
+.col-gap { display: flex; flex-direction: column; gap: 10px; }
+.tab-pane { display: flex; flex-direction: column; gap: 14px; }
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+.b-ok { background: var(--green-bg); color: var(--green); }
+.b-mid { background: var(--blue-bg); color: var(--blue); }
+.b-warn { background: var(--amber-bg); color: var(--amber); }
+.b-bad { background: var(--red-bg); color: var(--red); }
+.b-idle { background: var(--fill); color: var(--quiet); }
+.b-key { background: var(--key-soft); color: var(--key); }
+.b-violet { background: var(--violet-bg); color: var(--violet); }
+
+/* Chips */
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.kw-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--fill); color: var(--text); font-size: 13px; font-weight: 600; }
+.kw-chip .x { width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 50%; background: transparent; color: var(--quiet); font-size: 15px; line-height: 1; }
+.kw-chip.custom { background: var(--key-soft); color: var(--key); }
+
+/* Rank table */
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px 4px; }
+table.data { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; min-width: 520px; }
+table.data th { text-align: left; font-size: 12px; font-weight: 700; color: var(--quiet); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.data td { padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+table.data tr:last-child td { border-bottom: 0; }
+table.data td.num, table.data th.num { text-align: right; }
+.rank-num { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.rank-num small { font-size: 12px; font-weight: 600; color: var(--quiet); margin-left: 1px; }
+.rank-out { font-size: 13px; font-weight: 700; color: var(--quiet); }
+.delta-up { color: var(--green); font-weight: 700; }
+.delta-down { color: var(--red); font-weight: 700; }
+.delta-same { color: var(--quiet); font-weight: 600; }
+.muted { color: var(--quiet); font-size: 12.5px; }
+.tiny { font-size: 11.5px; color: var(--quiet); line-height: 1.45; }
+
+/* Progress */
+.progress-wrap { background: var(--fill); border-radius: 999px; height: 8px; overflow: hidden; }
+.progress-bar { height: 100%; background: linear-gradient(90deg, var(--key), var(--key-2)); border-radius: 999px; width: 0%; transition: width 180ms ease-out; }
+
+/* List rows */
+.row-list { display: flex; flex-direction: column; gap: 8px; }
+.row { background: var(--fill); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.row-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.row-title { font-size: 14px; font-weight: 700; line-height: 1.4; margin: 0; }
+.row-sub { font-size: 12.5px; color: var(--quiet); line-height: 1.5; margin: 0; }
+
+/* Form fields */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field label { font-size: 12.5px; font-weight: 700; color: var(--quiet); }
+.field input, .field select, .field textarea, .kw-input-row input {
+  width: 100%; border: 0; background: var(--fill); color: var(--text); border-radius: 12px;
+  padding: 11px 13px; font: inherit; font-size: 14px; outline: none; min-width: 0;
+}
+.field textarea { min-height: 110px; resize: vertical; line-height: 1.55; }
+.field input:focus, .field select:focus, .field textarea:focus, .kw-input-row input:focus { box-shadow: 0 0 0 2px var(--key); }
+.kw-input-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.kw-input-row input { flex: 1; min-width: 170px; height: 44px; padding: 0 14px; }
+.form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 640px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 380px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Checklist */
+.chk-list { display: flex; flex-direction: column; gap: 8px; }
+.chk-item { display: flex; align-items: flex-start; gap: 10px; background: var(--fill); padding: 11px 13px; border-radius: 12px; font-size: 13.5px; line-height: 1.5; cursor: pointer; }
+.chk-item input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--key); flex-shrink: 0; }
+.chk-item.done { opacity: 0.62; }
+.chk-item.done .chk-text { text-decoration: line-through; }
+.chk-item .chk-text b { display: block; font-size: 13.5px; margin-bottom: 2px; }
+.chk-item .chk-text span { font-size: 12.5px; color: var(--quiet); }
+
+/* Stat tiles */
+.summary-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.summary-strip.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 560px) { .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .summary-strip.three { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.stat-tile { background: var(--fill); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.stat-tile .lbl { font-size: 12px; color: var(--quiet); }
+.stat-tile .val { margin-top: 3px; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+.stat-tile .val small { font-size: 12px; font-weight: 600; color: var(--quiet); }
+.stat-tile .sub { margin-top: 2px; font-size: 11.5px; color: var(--quiet); }
+
+/* Copy blocks */
+.copy-block { background: var(--fill); border-radius: 14px; padding: 13px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.copy-block-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.copy-block h4 { margin: 0; font-size: 14px; font-weight: 800; line-height: 1.4; }
+.copy-text { margin: 0; font-size: 13px; line-height: 1.62; white-space: pre-wrap; color: var(--text); }
+.copy-text.mono { font-family: inherit; }
+.copy-btn { flex-shrink: 0; min-height: 34px; padding: 0 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; background: var(--card); color: var(--key); border: 1px solid var(--line); }
+.copy-btn.copied { background: var(--green-bg); color: var(--green); border-color: transparent; }
+
+/* Notice boxes */
+.notice-box { background: var(--amber-bg); color: var(--amber); border-radius: 14px; padding: 12px 14px; font-size: 13px; line-height: 1.6; font-weight: 600; }
+.notice-box.info { background: var(--blue-bg); color: var(--blue); font-weight: 500; }
+.notice-box b { font-weight: 800; }
+
+/* Charts */
+.chart-box { background: var(--fill); border-radius: 14px; padding: 12px; }
+.chart-box svg { display: block; width: 100%; height: auto; }
+.chart-title { font-size: 12.5px; font-weight: 700; color: var(--quiet); margin: 0 0 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11.5px; color: var(--quiet); margin-top: 4px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+
+/* Score ring */
+.score-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.score-ring { width: 118px; height: 118px; flex-shrink: 0; }
+.score-ring text { font-family: inherit; }
+.score-total { font-size: 34px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.score-total small { font-size: 15px; color: var(--quiet); font-weight: 600; }
+.cat-row { display: flex; flex-direction: column; gap: 5px; }
+.cat-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; font-weight: 600; }
+.cat-top span:last-child { color: var(--quiet); font-weight: 600; }
+.mini-bar { height: 6px; background: var(--fill); border-radius: 999px; overflow: hidden; }
+.mini-bar i { display: block; height: 100%; border-radius: 999px; background: var(--key); }
+.mini-bar.ok i { background: var(--green); }
+.mini-bar.warn i { background: var(--amber); }
+.mini-bar.bad i { background: var(--red); }
+
+/* Quick links */
+.link-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 620px) { .link-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.quick-link { display: flex; flex-direction: column; gap: 3px; background: var(--fill); border-radius: 13px; padding: 11px 12px; text-decoration: none; color: var(--text); font-size: 13px; font-weight: 700; min-width: 0; }
+.quick-link span { font-size: 11.5px; font-weight: 500; color: var(--quiet); }
+.quick-link:hover { background: var(--key-soft); }
+
+/* Footer */
+.foot { margin: 6px 0 0; padding: 16px 4px 8px; font-size: 12px; color: var(--quiet); line-height: 1.65; display: flex; flex-direction: column; gap: 6px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 10px; }
+.foot a { color: var(--quiet); }
+
+/* Toast */
+.toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px); background: #0B3B37; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 180ms ease-out, transform 180ms ease-out; z-index: 50; max-width: 90vw; text-align: center; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Empty */
+.empty { background: var(--fill); border-radius: 14px; padding: 18px; text-align: center; font-size: 13px; color: var(--quiet); line-height: 1.6; }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="site-head">
+    <a class="brand" href="/" aria-label="그린네일 플레이스 레이더 홈">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 15.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/></svg>
+      </span>
+      <span>
+        <h1>그린네일 플레이스 레이더</h1>
+        <p class="brand-sub">독산동 · 금천구 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</p>
+      </span>
+    </a>
+    <span class="head-pill">그린네일 금천점 전용</span>
+  </header>
+
+  <!-- ===== 매장 요약 (히어로) ===== -->
+  <section class="hero" id="hero" aria-live="polite">
+    <div class="hero-top">
+      <div style="min-width:0">
+        <div class="hero-badge-row">
+          <span class="h-badge" id="placeBadge">네이버 플레이스 1918544219</span>
+          <span class="h-badge" id="dataStatusBadge">불러오는 중…</span>
+        </div>
+        <h2 class="hero-title" id="storeName">그린네일 금천점</h2>
+        <p class="hero-meta" id="storeMeta">서울 금천구 독산로74길 6 1층 (독산동 1020-3) · 매일 10:00~21:00 · 0507-1354-2861</p>
+      </div>
+      <button type="button" class="hero-refresh" id="refreshPlaceBtn" title="플레이스 정보를 새로 불러옵니다">↻ 새로고침</button>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-lbl">방문자 리뷰</div>
+        <div class="kpi-val" id="kpiVisitor">–</div>
+        <div class="kpi-sub" id="kpiVisitorSub">불러오는 중…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-lbl">블로그 리뷰</div>
+        <div class="kpi-val" id="kpiBlog">–</div>
+        <div class="kpi-sub" id="kpiBlogSub">불러오는 중…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-lbl">평점</div>
+        <div class="kpi-val" id="kpiScore">–</div>
+        <div class="kpi-sub" id="kpiScoreSub">불러오는 중…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-lbl">확인된 대표 순위</div>
+        <div class="kpi-val" id="kpiRank">–</div>
+        <div class="kpi-sub" id="kpiRankSub">키워드 점검 전</div>
+      </div>
+    </div>
+
+    <div class="hero-actions">
+      <button type="button" class="hero-btn" id="checkAllBtn">핵심 키워드 전체 순위 점검</button>
+      <a class="hero-btn ghost" id="openPlaceLink" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">플레이스 열기</a>
+      <a class="hero-btn ghost" id="openReviewLink" href="https://pcmap.place.naver.com/place/1918544219/review" target="_blank" rel="noopener">리뷰 보기</a>
+      <a class="hero-btn ghost" id="openFeedLink" href="https://pcmap.place.naver.com/place/1918544219/feed" target="_blank" rel="noopener">소식 보기</a>
+    </div>
+    <p class="hero-err hidden" id="heroError" role="alert"></p>
+  </section>
+
+  <nav class="tabs" role="tablist" aria-label="기능 탭">
+    <button type="button" class="tab active" data-tab="dash" role="tab" aria-selected="true">대시보드</button>
+    <button type="button" class="tab" data-tab="compete" role="tab" aria-selected="false">경쟁 비교</button>
+    <button type="button" class="tab" data-tab="seo" role="tab" aria-selected="false">SEO 진단</button>
+    <button type="button" class="tab" data-tab="helper" role="tab" aria-selected="false">실행 도우미</button>
+    <button type="button" class="tab" data-tab="ads" role="tab" aria-selected="false">광고 최적화</button>
+    <button type="button" class="tab" data-tab="guide" role="tab" aria-selected="false">가이드</button>
+  </nav>
+
+  <!-- ===== TAB 1: 대시보드 ===== -->
+  <section id="tab-dash" class="tab-pane" role="tabpanel" aria-label="대시보드">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">핵심 키워드 순위 점검</h2>
+        <span class="badge b-idle" id="rankStatusBadge">점검 전</span>
+      </div>
+      <p class="card-note">기본 키워드 7개에 <b>직접 추가한 키워드</b>까지, 네이버 지도 모바일 검색 결과의 <b>상위 75곳</b> 안에서 그린네일 금천점의 노출 순서를 찾습니다. 한 번에 하나씩 <b>안전한 간격(약 1.5초)</b>으로 조회합니다.</p>
+
+      <div class="chip-row" id="kwChips" aria-label="점검 키워드 목록"></div>
+      <form class="kw-input-row" id="kwForm" autocomplete="off">
+        <label class="sr-only" for="kwInput">추가할 키워드</label>
+        <input id="kwInput" type="text" placeholder="추가 키워드 입력 (예: 독산동 속눈썹펌)" maxlength="40">
+        <button type="submit" class="btn-line">+ 키워드 추가</button>
+      </form>
+
+      <div class="card hidden" id="rankProgressCard" style="box-shadow:none;background:var(--fill);padding:12px 14px;border-radius:14px;gap:8px">
+        <div class="card-head">
+          <span style="font-size:13px;font-weight:700" id="rankProgressText">점검 준비 중…</span>
+          <span style="font-size:12.5px;color:var(--quiet)" id="rankProgressPct">0%</span>
+        </div>
+        <div class="progress-wrap"><div class="progress-bar" id="rankProgressBar"></div></div>
+      </div>
+
+      <div class="table-scroll">
+        <table class="data" id="rankTable">
+          <thead>
+            <tr>
+              <th>키워드</th>
+              <th class="num">현재 순위</th>
+              <th class="num">이전 대비</th>
+              <th class="num">전체 업체</th>
+              <th>확인 시각</th>
+              <th class="num"></th>
+            </tr>
+          </thead>
+          <tbody id="rankBody">
+            <tr><td colspan="6"><div class="empty">‘핵심 키워드 전체 순위 점검’을 누르면 키워드별 순위가 이곳에 표시됩니다.</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="card-note tiny">※ 순위는 <b>네이버 지도 모바일 웹(m.map.naver.com)</b>의 공개 검색 결과 순서를 기준으로 한 참고용 값입니다. 로그인·위치·개인화·광고 노출에 따라 실제 화면과 다를 수 있고, 상위 75곳 밖이면 “상위 75곳 밖”으로 표시합니다. 조회가 제한되면 <b>조회 제한/실패</b>로 표시하며 이전 순위로 채우지 않습니다.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">키워드별 순위 히스토리</h2>
+        <div class="field" style="min-width:170px">
+          <label class="sr-only" for="histKwSelect">히스토리 키워드</label>
+          <select id="histKwSelect"></select>
+        </div>
+      </div>
+      <p class="card-note">점검할 때마다 이 브라우저(<b>localStorage</b>)에 기록됩니다. 같은 키워드의 이전 조회 시각·순위와 비교할 수 있어요.</p>
+      <div class="chart-box" id="histChartBox">
+        <p class="chart-title">순위 변화 (낮을수록 좋음)</p>
+        <div id="histChart"><div class="empty">아직 기록이 없습니다.</div></div>
+      </div>
+      <div class="row-list" id="histList"><div class="empty">점검 기록이 쌓이면 이곳에 표시됩니다.</div></div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">빠른 이동</h2>
+      <div class="link-grid">
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">그린네일 금천점 네이버 플레이스 열기<span>PC 플레이스 홈</span></a>
+        <a class="quick-link" href="https://m.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">모바일 플레이스 열기<span>m.place.naver.com</span></a>
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/review" target="_blank" rel="noopener">방문자 리뷰 보기<span>리뷰 답글 관리</span></a>
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/feed" target="_blank" rel="noopener">소식 · 쿠폰 보기<span>feed 탭</span></a>
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/photo" target="_blank" rel="noopener">사진 · 스타일 보기<span>사진 · 시술사진</span></a>
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/price" target="_blank" rel="noopener">메뉴 · 가격표 보기<span>가격 탭</span></a>
+        <a class="quick-link" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약 페이지<span>예약 링크</span></a>
+        <a class="quick-link" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">스마트플레이스 관리<span>사장님 센터</span></a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TAB 2: 경쟁 비교 ===== -->
+  <section id="tab-compete" class="tab-pane hidden" role="tabpanel" aria-label="경쟁 샵 비교">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">상위 5개 경쟁 샵 비교</h2>
+        <span class="badge b-idle" id="competeStatus">대기</span>
+      </div>
+      <p class="card-note">순위 점검에서 찾은 <b>같은 키워드 상위 5곳</b>의 방문자 리뷰 · 블로그 리뷰 · 평점 · 대표 키워드 · 소식/쿠폰 현황을 나란히 비교합니다. 경쟁 샵 상세 정보는 한 곳씩 약 1.5초 간격으로 불러오며, 막히면 <b>조회 제한</b>으로 표시합니다.</p>
+      <div class="kw-input-row">
+        <div class="field" style="flex:1;min-width:180px">
+          <label for="competeKwSelect">비교할 키워드</label>
+          <select id="competeKwSelect"></select>
+        </div>
+        <button type="button" class="btn-key" id="competeLoadBtn" style="align-self:flex-end">상위 5곳 비교 불러오기</button>
+      </div>
+      <div class="table-scroll">
+        <table class="data" id="competeTable" style="min-width:720px">
+          <thead id="competeHead"></thead>
+          <tbody id="competeBody">
+            <tr><td colspan="7"><div class="empty">키워드를 고르고 ‘상위 5곳 비교 불러오기’를 눌러 주세요. 먼저 ‘대시보드’에서 순위 점검을 하면 순위 데이터가 준비됩니다.</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="card-note tiny">※ 방문자 리뷰 · 블로그 리뷰 · 평점 · 대표 키워드(플레이스 정보 탭의 키워드) · 메뉴/스타일 수 · 쿠폰/소식 유무는 각 플레이스 공개 페이지에서 읽은 값입니다. 조회가 막힌 업체는 <b>조회 제한</b>으로 표시하며, 추정값으로 채우지 않습니다.</p>
+    </div>
+    <div class="card" id="competeCardsCard">
+      <h2 class="card-title">경쟁 샵 카드</h2>
+      <div class="row-list" id="competeCards"><div class="empty">비교를 불러오면 경쟁 샵별 카드가 표시됩니다.</div></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB 3: SEO 진단 ===== -->
+  <section id="tab-seo" class="tab-pane hidden" role="tabpanel" aria-label="플레이스 SEO 정밀진단">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">플레이스 SEO 정밀진단</h2>
+        <span class="card-note" id="seoTimestamp"></span>
+      </div>
+      <div class="score-row">
+        <svg class="score-ring" id="seoRing" viewBox="0 0 120 120" aria-hidden="true"></svg>
+        <div style="min-width:0;flex:1">
+          <div class="score-total" id="seoTotal">–<small>/100</small></div>
+          <div style="margin-top:6px"><span class="badge b-idle" id="seoGrade">진단 전</span></div>
+          <p class="card-note tiny" style="margin-top:6px">플레이스 공개 정보로 계산한 <b>자체 추정 지표</b>입니다. 네이버 공식 점수가 아니며, 각 항목의 근거와 보완 포인트를 함께 보여 드립니다.</p>
+        </div>
+      </div>
+      <div class="row-list" id="seoCats"><div class="empty">플레이스 정보를 불러오면 항목별 진단이 표시됩니다.</div></div>
+      <div id="seoFixes"></div>
+    </div>
+
+    <div class="card" id="seoDetailCard">
+      <h2 class="card-title">항목별 상세 진단</h2>
+      <div class="row-list" id="seoDetails"><div class="empty">불러오는 중…</div></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2 class="card-title">실행 체크리스트</h2>
+        <p class="card-note">상위노출을 위해 꾸준히 챙길 항목입니다. 체크 상태는 이 브라우저(<b>localStorage</b>)에 저장됩니다.</p>
+        <div class="chk-list" id="seoChecklist"></div>
+      </div>
+      <div class="card">
+        <h2 class="card-title">미답글 리뷰 관리</h2>
+        <p class="card-note">방문자 리뷰에 답글을 달면 소통·신뢰 신호가 쌓입니다. 확인한 항목을 체크해 두세요(<b>localStorage</b> 저장).</p>
+        <div class="chk-list" id="replyChecklist"></div>
+        <p class="card-note tiny">※ 리뷰 답글 작성 여부는 네이버가 공개 페이지에 그대로 보여 주지 않아 자동 집계할 수 없습니다. 플레이스 리뷰 탭에서 직접 확인 후 체크해 주세요.</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">방문자 · 블로그 리뷰 추이 기록</h2>
+        <button type="button" class="btn-sm btn-line" id="saveReviewSnapBtn">지금 수치 기록</button>
+      </div>
+      <p class="card-note">플레이스 정보를 새로 불러오거나 ‘지금 수치 기록’을 누르면 방문자 리뷰 · 블로그 리뷰 · 평점이 이 브라우저에 날짜별로 저장됩니다.</p>
+      <div class="chart-box">
+        <p class="chart-title">리뷰 수 추이</p>
+        <div id="reviewTrendChart"><div class="empty">기록이 쌓이면 추이 그래프가 표시됩니다.</div></div>
+        <div class="legend"><span><i style="background:var(--key)"></i>방문자 리뷰</span><span><i style="background:var(--key-2)"></i>블로그 리뷰</span></div>
+      </div>
+      <div class="table-scroll">
+        <table class="data" style="min-width:420px">
+          <thead><tr><th>기록 시각</th><th class="num">방문자 리뷰</th><th class="num">블로그 리뷰</th><th class="num">평점</th><th class="num">증감</th></tr></thead>
+          <tbody id="reviewSnapBody"><tr><td colspan="5"><div class="empty">아직 기록이 없습니다.</div></td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== TAB 4: 실행 도우미 ===== -->
+  <section id="tab-helper" class="tab-pane hidden" role="tabpanel" aria-label="실행 도우미">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">실행 도우미 — 원클릭 복사</h2>
+        <span class="badge b-key">부족한 항목에 맞춰 자동 추천</span>
+      </div>
+      <p class="card-note">진단 결과에서 부족한 항목을 확인해 <b>소식 글감</b> · <b>대표 키워드 조합</b> · <b>리뷰 답글</b>을 바로 복사해 쓸 수 있습니다. 복사한 문구는 상황에 맞게 살짝만 다듬어 사용하세요.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">① 소식 글감 예시</h2>
+        <button type="button" class="btn-sm btn-line" id="copyAllFeedBtn">전체 복사</button>
+      </div>
+      <div class="col-gap" id="helperFeed"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">② 대표 키워드 조합 추천</h2>
+        <button type="button" class="btn-sm btn-line" id="copyAllKwBtn">전체 복사</button>
+      </div>
+      <div class="col-gap" id="helperKeywords"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">③ 리뷰 답글 예시</h2>
+        <button type="button" class="btn-sm btn-line" id="copyAllReplyBtn">전체 복사</button>
+      </div>
+      <p class="card-note tiny">※ 같은 문장을 여러 리뷰에 그대로 붙여 넣으면 도배로 보일 수 있어요. 리뷰에 나온 <b>메뉴·디자인·날짜</b>를 한 가지만 넣어도 훨씬 자연스럽습니다.</p>
+      <div class="col-gap" id="helperReplies"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB 5: 광고 최적화 ===== -->
+  <section id="tab-ads" class="tab-pane hidden" role="tabpanel" aria-label="광고 성과 · 최적화">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">광고 성과 · 최적화</h2>
+        <span class="badge b-warn">실시간 입찰가 API 미제공</span>
+      </div>
+      <div class="notice-box">네이버 플레이스 검색광고의 ‘실시간 순위별 예상 입찰가’는 <b>네이버 공식 API에서 제공되지 않습니다</b>. 이 화면의 수치는 <b>직접 입력한 실제 집행 기록</b>과 그 기록으로 계산한 값이며, 실제 입찰가·노출 순위는 <b>네이버 검색광고(광고시스템)의 28일 동종업계 평균 입찰가</b>와 실제 집행 결과를 함께 참고해 주세요. 이 도구는 어떤 입찰가·순위 수치도 지어내지 않습니다.</div>
+      <p class="card-note">광고비를 얼마 썼을 때 어디에 노출됐는지(평균 노출 순위), 클릭률(CTR)·클릭당 비용(CPC)이 어땠는지를 기록해 두면 <b>입찰가·예산 조정의 근거</b>가 됩니다.</p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">① 입찰 · 예산 시뮬레이터 & 집행 기록</h2>
+        <span class="card-note">입력값은 브라우저에만 저장됩니다</span>
+      </div>
+      <form id="adsForm" autocomplete="off">
+        <div class="form-grid">
+          <div class="field">
+            <label for="adsDate">집행 날짜</label>
+            <input type="date" id="adsDate">
+          </div>
+          <div class="field">
+            <label for="adsBudget">일일 예산 (원)</label>
+            <input type="number" id="adsBudget" inputmode="numeric" min="0" step="1000" placeholder="예: 10000">
+          </div>
+          <div class="field">
+            <label for="adsBid">입찰가 (클릭당 최대, 원)</label>
+            <input type="number" id="adsBid" inputmode="numeric" min="0" step="10" placeholder="예: 500">
+          </div>
+          <div class="field">
+            <label for="adsImpr">노출수</label>
+            <input type="number" id="adsImpr" inputmode="numeric" min="0" step="1" placeholder="예: 1200">
+          </div>
+          <div class="field">
+            <label for="adsClicks">클릭수</label>
+            <input type="number" id="adsClicks" inputmode="numeric" min="0" step="1" placeholder="예: 36">
+          </div>
+          <div class="field">
+            <label for="adsSpend">실제 지출 (원, 비우면 입찰가 추정)</label>
+            <input type="number" id="adsSpend" inputmode="numeric" min="0" step="10" placeholder="예: 14200">
+          </div>
+          <div class="field">
+            <label for="adsAvgRnk">평균 노출 순위 (avgRnk)</label>
+            <input type="number" id="adsAvgRnk" inputmode="decimal" min="0" step="0.1" placeholder="예: 3.4">
+          </div>
+          <div class="field">
+            <label for="adsNote">메모 (선택)</label>
+            <input type="text" id="adsNote" maxlength="60" placeholder="예: 독산동 네일 입찰가 인상 후">
+          </div>
+        </div>
+        <div class="hero-actions" style="margin-top:12px">
+          <button type="submit" class="btn-key" id="adsSaveBtn">기록 저장하고 계산하기</button>
+          <button type="button" class="btn-line" id="adsCalcBtn">저장 없이 계산</button>
+        </div>
+      </form>
+
+      <div class="summary-strip" id="adsOut" aria-live="polite">
+        <div class="stat-tile"><div class="lbl">CTR (클릭률)</div><div class="val" id="outCtr">–</div><div class="sub" id="outCtrSub">클릭수 ÷ 노출수</div></div>
+        <div class="stat-tile"><div class="lbl">CPC (클릭당 비용)</div><div class="val" id="outCpc">–</div><div class="sub" id="outCpcSub">지출 ÷ 클릭수</div></div>
+        <div class="stat-tile"><div class="lbl">예상 클릭수</div><div class="val" id="outClicks">–</div><div class="sub" id="outClicksSub">예산 ÷ CPC</div></div>
+        <div class="stat-tile"><div class="lbl">예상 노출수</div><div class="val" id="outImpr">–</div><div class="sub" id="outImprSub">클릭수 ÷ CTR</div></div>
+        <div class="stat-tile"><div class="lbl">월 예상 광고비</div><div class="val" id="outMonthly">–</div><div class="sub">일일 예산 × 30일</div></div>
+        <div class="stat-tile"><div class="lbl">1,000회 노출 비용</div><div class="val" id="outCpm">–</div><div class="sub">CPC × 클릭수 ÷ 노출수 × 1000</div></div>
+        <div class="stat-tile"><div class="lbl">CPC ÷ 입찰가</div><div class="val" id="outRatio">–</div><div class="sub" id="outRatioSub">기록 평균 계수</div></div>
+        <div class="stat-tile"><div class="lbl">평균 노출 순위</div><div class="val" id="outRank">–</div><div class="sub">직접 입력한 avgRnk</div></div>
+      </div>
+
+      <div class="chart-box">
+        <p class="chart-title">입찰가 시뮬레이션 — 입찰가를 바꾸면 (같은 CPC 계수 · CTR 가정) 예상 클릭수·노출수</p>
+        <div id="adsSimChart"><div class="empty">입찰가·예산을 입력하면 시나리오가 표시됩니다.</div></div>
+        <div class="legend"><span><i style="background:var(--key)"></i>예상 클릭수</span><span><i style="background:var(--key-2)"></i>예상 노출수(÷10)</span></div>
+        <p class="card-note tiny" style="margin-top:6px">※ CPC 계수(실제 CPC ÷ 입찰가)는 저장된 기록이 2건 이상이면 기록 평균을, 없으면 0.7을 가정값으로 사용합니다. 순위는 품질지수·경쟁 상황에 따라 달라지므로 이 시뮬레이션은 <b>비용·클릭 규모를 가늠하는 참고용</b>입니다.</p>
+      </div>
+
+      <div class="card-head" style="margin-top:4px">
+        <h3 class="card-title" style="font-size:15px">집행 기록</h3>
+        <span class="card-note" id="adsRecordCount">0건</span>
+      </div>
+      <div class="table-scroll">
+        <table class="data" id="adsTable" style="min-width:760px">
+          <thead>
+            <tr>
+              <th>날짜</th><th class="num">예산</th><th class="num">입찰가</th><th class="num">노출</th><th class="num">클릭</th>
+              <th class="num">CTR</th><th class="num">CPC</th><th class="num">지출</th><th class="num">평균순위</th><th>메모</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="adsTableBody"><tr><td colspan="11"><div class="empty">아직 저장된 집행 기록이 없습니다. 위 폼에서 첫 기록을 저장해 보세요.</div></td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="chart-box">
+          <p class="chart-title">기록별 평균 노출 순위 (낮을수록 상단)</p>
+          <div id="adsChartRank"><div class="empty">기록이 1건 이상이면 표시됩니다.</div></div>
+        </div>
+        <div class="chart-box">
+          <p class="chart-title">기록별 CTR (%)</p>
+          <div id="adsChartCtr"><div class="empty">기록이 1건 이상이면 표시됩니다.</div></div>
+        </div>
+        <div class="chart-box">
+          <p class="chart-title">입찰가 vs 평균 노출 순위</p>
+          <div id="adsChartScatter"><div class="empty">기록이 2건 이상이면 표시됩니다.</div></div>
+        </div>
+        <div class="chart-box">
+          <p class="chart-title">기록별 CPC (원)</p>
+          <div id="adsChartCpc"><div class="empty">기록이 1건 이상이면 표시됩니다.</div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">② 플레이스 광고 상단 노출 최적화 진단</h2>
+        <span class="badge b-idle" id="adsDiagBadge">진단 전</span>
+      </div>
+      <p class="card-note">플레이스 검색광고는 대체로 <b>노출 순위 = 입찰가 × 품질지수(소재·클릭 반응)</b> 구조로 움직입니다. 입찰가만 올리기보다 <b>클릭률·대표 사진·한 줄 소구점·쿠폰/예약 연동·키워드 적합도</b>를 함께 끌어올리는 것이 효율적입니다.</p>
+      <div class="score-row">
+        <svg class="score-ring" id="adsRing" viewBox="0 0 120 120" aria-hidden="true"></svg>
+        <div style="min-width:0;flex:1">
+          <div class="score-total" id="adsTotal">–<small>/100</small></div>
+          <div style="margin-top:6px"><span class="badge b-idle" id="adsGrade">진단 전</span></div>
+          <p class="card-note tiny" style="margin-top:6px">저장된 집행 기록 · 플레이스 공개 정보 · SEO 진단 결과를 이용한 자체 추정입니다.</p>
+        </div>
+      </div>
+      <div class="chk-list" id="adsChecklist"></div>
+      <div id="adsGuide"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">③ 원클릭 복사 — 한 줄 소구점 예시</h2>
+        <button type="button" class="btn-sm btn-line" id="copyAllAdBtn">전체 복사</button>
+      </div>
+      <div class="col-gap" id="adsCopyIdeas"></div>
+    </div>
+  </section>
+
+  <!-- ===== TAB 6: 가이드 ===== -->
+  <section id="tab-guide" class="tab-pane hidden" role="tabpanel" aria-label="가이드">
+    <div class="card">
+      <h2 class="card-title">이 도구는 어떻게 동작하나요?</h2>
+      <div class="row-list">
+        <div class="row">
+          <p class="row-title">① 키워드 순위</p>
+          <p class="row-sub">네이버 지도 모바일 웹(m.map.naver.com)에 키워드를 입력했을 때 나오는 공개 검색 결과 목록을 읽어, 그린네일 금천점(플레이스 ID 1918544219)의 위치를 찾습니다. 모바일 웹은 한 번에 상위 75곳까지 보여 주기 때문에, 75곳 밖이면 “상위 75곳 밖”으로 표시합니다.</p>
+        </div>
+        <div class="row">
+          <p class="row-title">② 플레이스 지표</p>
+          <p class="row-sub">pcmap.place.naver.com 의 공개 플레이스 페이지에 담긴 방문자 리뷰 수·평점·블로그 리뷰 수·메뉴·사진·대표 키워드·소개글·오시는 길·쿠폰/소식 유무를 읽습니다. 소식의 최신 발행일은 플레이스 소식(feed) 탭에서 확인합니다.</p>
+        </div>
+        <div class="row">
+          <p class="row-title">③ 안전한 조회 원칙</p>
+          <p class="row-sub">유료 API·로그인·캡차 우회는 사용하지 않습니다. API 호출 1번에 네이버 요청 1건만 보내고, 약 1.4초 이상 간격을 두며, 결과를 캐시에 저장해 같은 조회를 반복하지 않습니다. 네이버가 요청을 제한(HTTP 429 등)하면 <b>조회 제한/실패</b>로 표시하고 지어낸 값으로 채우지 않습니다.</p>
+        </div>
+        <div class="row">
+          <p class="row-title">④ 광고 성과·최적화</p>
+          <p class="row-sub">네이버 플레이스 검색광고의 실시간 예상 입찰가는 공식 API로 제공되지 않아 이 도구도 제공하지 않습니다. 대신 직접 입력한 집행 기록(예산·입찰가·노출·클릭·평균 순위)으로 CTR·CPC·비용을 계산하고, 기록의 입찰가와 평균 노출 순위 관계를 그래프로 보여 드립니다.</p>
+        </div>
+        <div class="row">
+          <p class="row-title">⑤ 저장 위치</p>
+          <p class="row-sub">키워드 추가, 순위 히스토리, 리뷰 추이, 체크리스트, 광고 집행 기록은 모두 <b>이 브라우저의 localStorage</b>에만 저장됩니다. 다른 기기나 브라우저와 자동으로 동기화되지 않으며, 서버로 전송되지 않습니다.</p>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 class="card-title">유용한 링크</h2>
+      <div class="link-grid">
+        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">그린네일 금천점 네이버 플레이스 열기<span>PC 플레이스</span></a>
+        <a class="quick-link" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">네이버 스마트플레이스<span>사장님 관리</span></a>
+        <a class="quick-link" href="https://searchad.naver.com/" target="_blank" rel="noopener">네이버 검색광고<span>광고시스템</span></a>
+        <a class="quick-link" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약<span>예약 페이지</span></a>
+        <a class="quick-link" href="https://www.instagram.com/green_nail2861" target="_blank" rel="noopener">그린네일 인스타그램<span>@green_nail2861</span></a>
+        <a class="quick-link" href="https://blog.naver.com/green-3315" target="_blank" rel="noopener">그린네일 네이버 블로그<span>green-3315</span></a>
+        <a class="quick-link" href="about.html" target="_blank" rel="noopener">서비스 소개<span>about</span></a>
+        <a class="quick-link" href="privacy.html" target="_blank" rel="noopener">개인정보처리방침<span>privacy</span></a>
+      </div>
+    </div>
+    <div class="card">
+      <h2 class="card-title">면책 안내</h2>
+      <p class="card-note">그린네일 플레이스 레이더는 네이버와 무관한 <b>비공식 참고용 진단 도구</b>입니다. 순위·점수·등급은 공개 페이지와 검색 결과를 바탕으로 한 참고용 추정치이며 네이버 공식 지표가 아닙니다. 네이버의 페이지 구조가 바뀌면 일부 항목이 조회 제한/실패로 표시될 수 있습니다.</p>
+      <p class="card-note tiny">문의 : <a href="mailto:jongcheon2861@gmail.com">jongcheon2861@gmail.com</a></p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <div class="foot-links">
+      <a href="about.html">소개</a><a href="privacy.html">개인정보처리방침</a><a href="terms.html">이용약관</a>
+    </div>
+    <span>그린네일 플레이스 레이더 · 네이버와 무관한 비공식 참고용 도구 · 공개 정보만 조회합니다.</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
