@@ -17,7 +17,13 @@
     bookingUrl: "https://m.booking.naver.com/booking/13/bizes/1373040",
   };
 
-  const DEFAULT_KEYWORDS = [
+  // 핵심 추적 키워드 — 2026-12-24 실측에서 1페이지(상위 75곳) 안에 노출이 확인된 지역+시술 조합.
+  // 독산동 네일 9위 · 금천구 네일 19위 · 독산역 네일 35위 · 시흥동 네일 50위
+  // (띄어쓰기는 네이버가 같게 처리해 '독산동네일'도 9위로 같은 결과 — 실측 확인)
+  const DEFAULT_KEYWORDS = ["독산동 네일", "금천구 네일", "독산역 네일", "시흥동 네일"];
+
+  // 이전 버전의 기본 7개(상위 75곳 밖 4개 포함) — 쓰던 브라우저는 새 기본값으로 옮긴다.
+  const LEGACY_DEFAULT_KEYWORDS = [
     "독산동 네일",
     "독산동 젤네일",
     "금천구 네일",
@@ -26,6 +32,19 @@
     "가산 네일",
     "금천구 웨딩네일",
   ];
+
+  // 목표(롱테일) 키워드 — 기본 점검 목록에는 넣지 않고 별도 그룹으로 안내한다.
+  const GOAL_KEYWORDS = [
+    { kw: "독산동 젤네일", note: "시술 키워드 확장 1순위" },
+    { kw: "금천구 젤네일", note: "금천구 전체 검색 · 경쟁 넓음" },
+    { kw: "가산 네일", note: "인접 업무지구 · 경쟁 넓음" },
+    { kw: "금천구 웨딩네일", note: "웨딩 시즌 롱테일" },
+    { kw: "독산역 젤네일", note: "역세권+시술 조합" },
+    { kw: "독산동 속눈썹펌", note: "속눈썹 연장 운영과 연결" },
+  ];
+
+  // 네이버 지도 모바일 검색은 1페이지 상위 75곳까지만 공개 (2026-12-24 실측: page=2·start=76·pageNo=2 모두 같은 1페이지)
+  const SCAN_LIMIT = 75;
 
   const LS = {
     keywords: "gnpr_keywords_v1",
@@ -224,9 +243,21 @@
   // ---------------------------------------------------------------------------
   // 키워드 · 히스토리
   // ---------------------------------------------------------------------------
+  function sameKeywordList(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    const sa = a.slice().sort();
+    const sb = b.slice().sort();
+    return sa.every((v, i) => v === sb[i]);
+  }
   function loadKeywords() {
     const saved = storageGet(LS.keywords, null);
     const list = Array.isArray(saved) ? saved.filter((k) => typeof k === "string" && k.trim()) : null;
+    if (list && sameKeywordList(list, LEGACY_DEFAULT_KEYWORDS)) {
+      // 이전 기본 7개를 그대로 쓰던 브라우저만 새 핵심 기본값으로 옮긴다(직접 편집한 목록은 유지).
+      state.keywords = DEFAULT_KEYWORDS.slice();
+      saveKeywords();
+      return;
+    }
     state.keywords = list && list.length ? list.slice(0, 20) : DEFAULT_KEYWORDS.slice();
   }
   function saveKeywords() {
@@ -234,6 +265,17 @@
   }
   function isDefaultKeyword(k) {
     return DEFAULT_KEYWORDS.includes(k);
+  }
+  function renderGoalChips() {
+    const box = $("goalChips");
+    if (!box) return;
+    box.innerHTML = GOAL_KEYWORDS.map((g) => {
+      const added = state.keywords.includes(g.kw);
+      return `<button type="button" class="goal-chip${added ? " added" : ""}" data-add-goal="${esc(g.kw)}" title="${esc(g.note)}" ${added ? "disabled" : ""}>${added ? "✓ " : "+ "}${esc(g.kw)}<span>${esc(g.note)}</span></button>`;
+    }).join("");
+    box.querySelectorAll("[data-add-goal]").forEach((b) => {
+      b.addEventListener("click", () => addKeyword(b.getAttribute("data-add-goal")));
+    });
   }
   function renderKwChips() {
     const box = $("kwChips");
@@ -257,6 +299,7 @@
         renderCompeteSelect();
       });
     });
+    renderGoalChips();
   }
 
   function addKeyword(raw) {
@@ -277,6 +320,8 @@
     renderHistSelect();
     renderCompeteSelect();
     showToast(`‘${kw}’ 키워드를 추가했어요`);
+    const goal = GOAL_KEYWORDS.find((g) => g.kw === kw);
+    if (goal) showToast(`목표 키워드 ‘${kw}’를 추적 목록에 추가했어요`);
   }
 
   function getHistory() {
@@ -437,7 +482,13 @@
         if (allOut) {
           const okRanks = Object.values(state.ranks).filter((r) => r.status === "ok");
           $("kpiRank").textContent = okRanks.length ? "권외" : "–";
-          $("kpiRankSub").textContent = okRanks.length ? "확인된 키워드 모두 상위 75곳 밖" : "조회 제한으로 순위 미확인";
+          $("kpiRankSub").textContent = okRanks.length ? "확인된 키워드 모두 1페이지(75곳) 밖" : "조회 제한으로 순위 미확인";
+        } else {
+          const anyLoading = Object.values(state.ranks).some((r) => r.status === "loading");
+          if (anyLoading) {
+            $("kpiRank").textContent = "중";
+            $("kpiRankSub").textContent = "키워드 점검 중…";
+          }
         }
       } else {
         $("kpiRank").textContent = "–";
@@ -527,7 +578,16 @@
           const hist = historyFor(kw).filter((h) => h.ts === r.checkedAt);
           const cmp = compareWithPrevious(kw, hist.length ? hist[0] : entry);
           if (d.found) rankCell = `<span class="rank-num">${d.rank}<small>위</small></span>`;
-          else rankCell = `<span class="rank-out">상위 ${d.scanned}곳 밖</span>`;
+          else {
+            rankCell = `<span class="rank-out">${esc(d.rankLabel || "상위 " + d.scanned + "곳 밖")}</span>`;
+            let tip = "";
+            if (d.totalCount != null) {
+              const tc = Number(d.totalCount);
+              if (tc <= d.scanned) tip = `검색 결과 전체 ${fmtInt(tc)}곳 · 키워드 교체 권장`;
+              else tip = `전체 ${fmtInt(tc)}곳 중 1페이지 ${d.scanned}곳까지만 조회`;
+            }
+            if (tip) rankCell += `<div class="tiny" title="${esc(d.outReason || "")}">${esc(tip)}</div>`;
+          }
           deltaCell = cmp.cls === "muted" ? `<span class="muted">${esc(cmp.text)}</span>` : `<span class="${cmp.cls}">${esc(cmp.text)}</span>`;
           totalCell = d.totalCount != null ? fmtInt(d.totalCount) : "–";
           timeCell = `${fmtShort(r.checkedAt)}<div class="tiny">${r.cached ? "캐시 · " + esc(r.age_label || "") : "실시간"}</div>`;
@@ -536,7 +596,7 @@
           rankCell = `<span class="badge b-bad">조회 제한/실패</span>`;
           if (lastEntry) {
             const ld = lastEntry.data;
-            rankCell += `<div class="tiny">이전 기록 ${fmtShort(lastEntry.ts)} · ${ld.found ? ld.rank + "위" : "상위 " + ld.scanned + "곳 밖"}</div>`;
+            rankCell += `<div class="tiny">이전 기록 ${fmtShort(lastEntry.ts)} · ${ld.found ? ld.rank + "위" : esc(ld.rankLabel || "상위 " + ld.scanned + "곳 밖")}</div>`;
           }
           deltaCell = `<span class="muted">–</span>`;
           timeCell = `${fmtShort(r.checkedAt)}<div class="tiny">${esc(r.error || "실패")}</div>`;
@@ -544,7 +604,7 @@
           const lastEntry = lastMap[kw];
           if (lastEntry) {
             const ld = lastEntry.data;
-            rankCell = `<span class="muted">–</span><div class="tiny">이전 기록 ${fmtShort(lastEntry.ts)} · ${ld.found ? ld.rank + "위" : "상위 " + ld.scanned + "곳 밖"}</div>`;
+            rankCell = `<span class="muted">–</span><div class="tiny">이전 기록 ${fmtShort(lastEntry.ts)} · ${ld.found ? ld.rank + "위" : esc(ld.rankLabel || "상위 " + ld.scanned + "곳 밖")}</div>`;
           }
         }
         return `<tr data-kw-row="${esc(kw)}">
@@ -640,7 +700,12 @@
     const sel = $("histKwSelect");
     if (!sel) return;
     const prev = sel.value;
+    // 현재 추적 목록 + 예전에 추적했던 키워드(히스토리가 남아 있는 것)까지 고를 수 있게 한다.
     const opts = state.keywords.slice();
+    const hist = getHistory();
+    Object.keys(hist).forEach((k) => {
+      if (!opts.includes(k) && Array.isArray(hist[k]) && hist[k].length) opts.push(k);
+    });
     sel.innerHTML = opts.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join("");
     if (prev && opts.includes(prev)) sel.value = prev;
     renderHist();
@@ -728,7 +793,7 @@
           else if (!h.found && prev.found) delta = `<span class="delta-down">▼ ${prev.rank}위→권외</span>`;
           else delta = `<span class="muted">권외 유지</span>`;
         }
-        const rankTxt = h.found ? `<b class="rank-num" style="font-size:16px">${h.rank}<small>위</small></b>` : `<span class="rank-out">상위 ${h.scanned || 75}곳 밖</span>`;
+        const rankTxt = h.found ? `<b class="rank-num" style="font-size:16px">${h.rank}<small>위</small></b>` : `<span class="rank-out">${esc(h.label || "상위 " + (h.scanned || 75) + "곳 밖")}</span>`;
         return `<div class="row"><div class="row-top"><span class="row-title" style="font-size:13.5px">${fmtFull(h.ts)}</span><span>${delta}</span></div>
           <div class="row-sub" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${rankTxt}<span>전체 업체 ${h.total != null ? fmtInt(h.total) : "–"}곳</span></div></div>`;
       })
@@ -768,12 +833,16 @@
         status.className = "badge b-idle";
         status.textContent = "대기";
       }
+      const gapsBox = $("competeGaps");
+      if (gapsBox && !state.compete.loading) {
+        gapsBox.innerHTML = `<div class="empty">‘상위 5곳 비교 불러오기’를 누르면 격차가 표시됩니다.</div>`;
+      }
       return;
     }
     const rd = state.ranks[st.kw].data;
     const comps = (rd.competitors || []).slice(0, 5);
     const us = state.place;
-    const ourRank = rd.found ? `${rd.rank}위` : `상위 ${rd.scanned}곳 밖`;
+    const ourRank = rd.found ? `${rd.rank}위` : rd.rankLabel || `상위 ${rd.scanned}곳 밖`;
 
     const loadingCount = comps.filter((c) => !state.compete.competitors[c.id] || state.compete.competitors[c.id].status === "loading").length;
     const errorCount = comps.filter((c) => state.compete.competitors[c.id] && state.compete.competitors[c.id].status === "error").length;
@@ -895,6 +964,101 @@
       });
       cardsBox.innerHTML = cardHtml.join("");
     }
+    renderCompeteGaps(rd, comps, us);
+  }
+
+  function fmtGap(v, unit) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return "–";
+    if (unit === "점") return n.toFixed(2);
+    return Math.ceil(n).toLocaleString("ko-KR");
+  }
+
+  function gapRowHtml(label, ourText, compText, badge) {
+    return `<div class="gap-row">
+      <span class="gap-lbl">${esc(label)}</span>
+      <span class="gap-vals">우리 <b>${esc(ourText)}</b><span class="gap-avg"> · ${esc(compText)}</span></span>
+      <span class="gap-badge">${badge}</span>
+    </div>`;
+  }
+
+  function renderCompeteGaps(rd, comps, us) {
+    const box = $("competeGaps");
+    if (!box) return;
+    if (!us) {
+      box.innerHTML = `<div class="empty">매장 정보를 불러오면 상위 5곳과의 격차를 계산합니다.</div>`;
+      return;
+    }
+    const loaded = comps
+      .map((c) => state.compete.competitors[c.id])
+      .filter((r) => r && r.status === "ok" && r.data)
+      .map((r) => r.data);
+    if (!loaded.length) {
+      box.innerHTML = `<div class="empty"><span class="spin"></span> 경쟁 샵 정보를 불러오면 상위 5곳과의 숫자 격차가 표시됩니다.</div>`;
+      return;
+    }
+    const n = loaded.length;
+    const avg = (vals) => {
+      const xs = vals.map(Number).filter((v) => Number.isFinite(v));
+      return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+    };
+    const rows = [];
+
+    function addNum(label, ours, vals, unit) {
+      const a = avg(vals);
+      if (ours == null || a == null) return;
+      const ourN = Number(ours);
+      const need = a - ourN;
+      const badge = need > 0.0001
+        ? `<span class="badge b-warn">+${fmtGap(need, unit)}${unit} 필요</span>`
+        : `<span class="badge b-ok">평균 이상 ✓</span>`;
+      rows.push(gapRowHtml(label, fmtInt(ourN) + unit, `상위 ${n}곳 평균 ${fmtGap(a, unit)}${unit}`, badge));
+    }
+
+    addNum("방문자 리뷰", us.visitorReviews, loaded.map((d) => d.visitorReviews), "건");
+    addNum("블로그 리뷰", us.blogReviews, loaded.map((d) => d.blogReviews), "건");
+    {
+      const a = avg(loaded.map((d) => d.visitorScore).filter((v) => v != null));
+      if (a != null && us.visitorScore != null) {
+        const need = a - Number(us.visitorScore);
+        const badge = need > 0.005
+          ? `<span class="badge b-warn">+${need.toFixed(2)}점 필요</span>`
+          : `<span class="badge b-ok">평균 이상 ✓</span>`;
+        rows.push(gapRowHtml("평점", Number(us.visitorScore).toFixed(2), `상위 ${n}곳 평균 ${a.toFixed(2)}`, badge));
+      }
+    }
+    addNum("시술 스타일 사진", us.stylesTotal, loaded.map((d) => d.stylesTotal), "장");
+    addNum("메뉴 수", (us.menus || []).length, loaded.map((d) => (d.menus || []).length), "개");
+    {
+      const k = loaded.filter((d) => d.feedExist).length;
+      const badge = us.feedExist
+        ? `<span class="badge b-ok">운영 중 ✓</span>`
+        : k > 0
+        ? `<span class="badge b-warn">+ 소식 등록 필요</span>`
+        : `<span class="badge b-idle">경쟁 샵도 미운영</span>`;
+      rows.push(gapRowHtml("소식(피드) 운영", us.feedExist ? "운영 중" : "없음", `상위 ${n}곳 중 ${k}곳 운영`, badge));
+    }
+    {
+      const k = loaded.filter((d) => Number(d.couponCount || 0) > 0).length;
+      const ours = Number(us.couponCount || 0);
+      const badge = ours > 0
+        ? `<span class="badge b-ok">쿠폰 ${ours}개 ✓</span>`
+        : k > 0
+        ? `<span class="badge b-warn">+ 쿠폰 등록 필요</span>`
+        : `<span class="badge b-idle">경쟁 샵도 없음</span>`;
+      rows.push(gapRowHtml("쿠폰", ours > 0 ? `${ours}개` : "없음", `상위 ${n}곳 중 ${k}곳 보유`, badge));
+    }
+    {
+      const k = comps.filter((c) => c.reservation).length;
+      const badge = us.bookingUrl
+        ? `<span class="badge b-ok">예약 연결 ✓</span>`
+        : k > 0
+        ? `<span class="badge b-warn">+ 예약 링크 필요</span>`
+        : `<span class="badge b-idle">경쟁 샵도 없음</span>`;
+      rows.push(gapRowHtml("네이버 예약", us.bookingUrl ? "예약 연결" : "없음", `상위 ${comps.length}곳 중 ${k}곳 연결`, badge));
+    }
+    const behind = rows.filter((r) => r.includes("b-warn")).length;
+    box.innerHTML = `<p class="card-note tiny" style="margin:0 0 8px">비교 가능한 경쟁 샵 <b>${n}곳</b>의 평균과 비교했어요. <b>+N 필요</b>는 평균에 도달하려면 더 필요한 숫자입니다.${behind === 0 ? " 지금은 모든 항목이 상위 5곳 평균 이상이에요." : ""}</p><div class="gap-list">${rows.join("")}</div>`;
   }
 
   async function loadCompete() {
@@ -977,15 +1141,45 @@
 
   const CAT_META = {
     cat1: { title: "대표 키워드 5개 적합도", max: 25 },
-    cat2: { title: "소개글 · 오시는 길 키워드 배치", max: 20 },
+    cat2: { title: "소개글 · 오시는 길 키워드 밀도", max: 20 },
     cat3: { title: "소식 · 쿠폰 최신성", max: 20 },
-    cat4: { title: "메뉴 · 가격표 · 사진 구성", max: 20 },
-    cat5: { title: "리뷰 기반", max: 15 },
+    cat4: { title: "메뉴 · 가격표 · 스타일 사진", max: 20 },
+    cat5: { title: "리뷰 기반 (방문자+블로그+평점)", max: 15 },
   };
 
   const normText = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
-  const REGION_WORDS = ["독산동", "금천구", "독산역", "가산", "시흥동"];
+  const REGION_WORDS = ["독산동", "금천구", "독산역", "가산동", "시흥동"];
   const SERVICE_WORDS = ["네일", "젤네일", "페디", "웨딩", "속눈썹", "네일샵"];
+  const NICHE_SERVICES = ["젤네일", "페디", "웨딩", "속눈썹", "네일샵"];
+  // 대표 키워드의 일반명('네일', '네일샵')을 교체할 때 추천할 지역+시술 조합
+  const REPLACE_CANDIDATES = [
+    "독산동 젤네일",
+    "독산역 네일",
+    "금천구 젤네일",
+    "독산역 젤네일",
+    "금천구 웨딩네일",
+    "독산동 속눈썹펌",
+    "가산 네일",
+    "시흥동 젤네일",
+  ];
+
+  function countOcc(haystack, needle) {
+    if (!needle) return 0;
+    let c = 0;
+    let i = 0;
+    while (true) {
+      const p = haystack.indexOf(needle, i);
+      if (p < 0) break;
+      c++;
+      i = p + needle.length;
+    }
+    return c;
+  }
+
+  function suggestReplacementKeyword(existingList) {
+    const taken = existingList.map((k) => normText(k));
+    return REPLACE_CANDIDATES.filter((c) => !taken.includes(normText(c))).slice(0, 2);
+  }
 
   function computeDiagnosis(place, feeds) {
     if (!place) return null;
@@ -995,159 +1189,408 @@
     const nRoad = normText(road);
     const cats = [];
 
-    // --- cat1: 대표 키워드 5개 적합도 (25)
+    // ---------- cat1: 대표 키워드 5개 적합도 (25) ----------
+    // 지역+시술 조합 5점 · 지역만 3점 · 일반명(지역 없음) 2점 · 기타 1점
     const kwList = (place.keywordList || []).slice(0, 5);
     let c1 = 0;
     const c1Items = [];
     for (let i = 0; i < 5; i++) {
       const kw = kwList[i];
       if (!kw) {
-        c1Items.push({ label: `대표 키워드 슬롯 ${i + 1}`, ok: false, note: "비어 있음 · 플레이스 정보 탭에서 추가 필요", fix: "플레이스 정보 탭의 대표 키워드를 5개 모두 채워 주세요." });
+        c1Items.push({
+          label: `대표 키워드 슬롯 ${i + 1}`,
+          ok: false,
+          note: "비어 있음 · 플레이스 정보 탭에서 추가 필요",
+          fix: "플레이스 정보 탭의 대표 키워드를 5개 모두 채워 주세요. ‘지역+시술’ 조합이 가장 좋아요.",
+          effort: "5분",
+          quick: true,
+          where: "스마트플레이스 → 정보 탭 → 대표 키워드",
+        });
         continue;
       }
       const nk = normText(kw);
       const hasRegion = REGION_WORDS.some((r) => nk.includes(r));
       const hasService = SERVICE_WORDS.some((s) => nk.includes(s));
-      let pts = 1, type = "기타";
-      if (hasRegion && hasService) { pts = 5; type = "지역+시술 조합"; }
-      else if (hasService) { pts = 3; type = "시술 중심"; }
-      else if (hasRegion) { pts = 2; type = "지역만"; }
+      let pts = 1;
+      let type = "기타";
+      let ok = false;
+      if (hasRegion && hasService) {
+        pts = 5;
+        type = "지역+시술 조합";
+        ok = true;
+      } else if (hasService) {
+        pts = 2;
+        type = "일반명(지역 없음)";
+      } else if (hasRegion) {
+        pts = 3;
+        type = "지역만(시술 없음)";
+      }
       c1 += pts;
       const where = [];
       if (nDesc.includes(nk)) where.push("소개글");
-      else if (hasRegion && hasService && REGION_WORDS.some((r) => nDesc.includes(r)) && SERVICE_WORDS.some((s) => nDesc.includes(s))) where.push("소개글(지역+시술어)");
+      else if (hasRegion && hasService && REGION_WORDS.some((r) => nDesc.includes(r)) && SERVICE_WORDS.some((s) => nDesc.includes(s))) where.push("소개글(지역·시술어)");
       if (nRoad.includes(nk)) where.push("오시는 길");
       else if (hasRegion && REGION_WORDS.some((r) => nRoad.includes(r))) where.push("오시는 길(지역어)");
       if (normText(place.name).includes(nk)) where.push("상호");
+
+      let fix = null;
+      let effort = null;
+      if (!ok) {
+        const rec = suggestReplacementKeyword(kwList);
+        const recText = rec.length ? rec.map((r) => `‘${r}’`).join(" 또는 ") : "지역+시술 조합";
+        if (hasService && !hasRegion) {
+          fix = `‘${kw}’ 키워드는 지역이 없는 일반명이라 검색 범위가 넓어 경쟁이 불리해요. → ${recText} 같은 지역+시술 조합으로 교체 추천`;
+        } else {
+          fix = `‘${kw}’ 키워드에는 시술 단어가 없어요. → ${recText}처럼 시술명을 붙인 조합으로 교체 추천`;
+        }
+        effort = "5분";
+      }
       c1Items.push({
         label: kw,
-        ok: pts >= 4,
+        ok,
         note: `${type} · ${pts}점 · ${where.length ? "배치: " + where.join(" · ") : "소개글·오시는 길에 직접 없음"}`,
-        fix: pts < 4 ? `‘${kw}’ 대신 지역+시술이 함께 들어간 키워드(예: 독산동 네일, 금천구 젤네일)로 바꾸는 것을 추천해요.` : null,
+        fix,
+        effort,
+        quick: !!fix,
+        where: fix ? "스마트플레이스 → 정보 탭 → 대표 키워드" : null,
       });
     }
     cats.push({ key: "cat1", title: CAT_META.cat1.title, score: c1, max: CAT_META.cat1.max, items: c1Items });
 
-    // --- cat2: 소개글·오시는 길 키워드 배치 (20)
+    // ---------- cat2: 소개글 · 오시는 길 키워드 밀도 (20) ----------
     let c2 = 0;
     const c2Items = [];
     const dl = desc.replace(/\s+/g, " ").trim().length;
-    const a = dl >= 150 ? 4 : dl >= 80 ? 2 : dl > 0 ? 1 : 0;
+    const a = dl >= 300 ? 4 : dl >= 150 ? 3 : dl >= 80 ? 2 : dl > 0 ? 1 : 0;
     c2 += a;
-    c2Items.push({ label: "소개글 분량", ok: a >= 4, note: `${dl}자 · 권장 150자 이상`, fix: a < 4 ? "소개글을 150자 이상으로, 시술 종류·특징·찾아오시는 길을 순서대로 정리해 주세요." : null });
+    c2Items.push({
+      label: "소개글 분량",
+      ok: a >= 3,
+      note: `${dl}자 · 권장 150자 이상(300자 이상이면 만점)`,
+      fix: a < 3 ? "소개글을 150자 이상으로, 시술 종류·특징·찾아오시는 길 순서로 정리해 주세요." : null,
+      effort: a < 3 ? "10분" : null,
+      quick: a < 3,
+      where: a < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
+    });
+
     const regionHits = REGION_WORDS.filter((r) => nDesc.includes(r));
-    const b = Math.min(5, regionHits.length);
+    const b = regionHits.length >= 3 ? 4 : regionHits.length === 2 ? 3 : regionHits.length === 1 ? 1 : 0;
     c2 += b;
-    c2Items.push({ label: "소개글 지역 키워드", ok: b >= 3, note: regionHits.length ? `${regionHits.join(" · ")} (${b}/5점)` : "없음", fix: b < 3 ? "소개글에 독산동·금천구·독산역·가산·시흥동 중 3개 이상을 자연스럽게 넣어 주세요." : null });
-    const serviceHits = ["젤네일", "페디", "웨딩", "속눈썹", "네일샵"].filter((s) => nDesc.includes(s));
-    const c = Math.min(4, serviceHits.length);
+    c2Items.push({
+      label: "소개글 지역 키워드",
+      ok: b >= 3,
+      note: regionHits.length ? `${regionHits.join(" · ")} (${regionHits.length}개 · 3개 이상이면 만점)` : "없음",
+      fix: b < 3 ? "소개글에 독산동·금천구·독산역·가산동·시흥동 중 3개 이상을 자연스럽게 넣어 주세요." : null,
+      effort: b < 3 ? "10분" : null,
+      quick: b < 3,
+      where: b < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
+    });
+
+    const serviceHits = NICHE_SERVICES.filter((s) => nDesc.includes(s));
+    const c = Math.min(3, serviceHits.length);
     c2 += c;
-    c2Items.push({ label: "소개글 시술 키워드", ok: c >= 3, note: serviceHits.length ? `${serviceHits.join(" · ")} (${c}/4점)` : "없음", fix: c < 3 ? "젤네일·페디큐어·웨딩네일·속눈썹연장 중 실제로 하는 시술을 소개글에 적어 주세요." : null });
+    const missingSvc = NICHE_SERVICES.filter((s) => !serviceHits.includes(s) && s !== "네일샵" && s !== "속눈썹");
+    c2Items.push({
+      label: "소개글 시술 키워드",
+      ok: c >= 3,
+      note: serviceHits.length
+        ? `${serviceHits.join(" · ")} (${serviceHits.length}개 · 3개 이상이면 만점)` + (missingSvc.length ? ` · 언급 없음: ${missingSvc.join(", ")}` : "")
+        : "없음",
+      fix: c < 3 ? "젤네일·페디큐어·웨딩네일·속눈썹연장 중 실제로 하는 시술을 소개글에 적어 주세요." : null,
+      effort: c < 3 ? "10분" : null,
+      quick: c < 3,
+      where: c < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
+    });
+
+    const combinedHits = ["독산동네일", "금천구네일", "시흥동네일", "독산역네일", "가산동네일", "가산네일"].filter((x) => nDesc.includes(x));
+    const comb = combinedHits.length ? 2 : 0;
+    c2 += comb;
+    c2Items.push({
+      label: "지역+시술 결합 표현",
+      ok: comb > 0,
+      note: combinedHits.length ? `소개글에 ‘${combinedHits[0]}’ 형태 포함` : "‘독산동 네일’처럼 붙여 쓴 표현 없음",
+      fix: comb === 0 ? "소개글 첫 문단에 ‘독산동 네일샵 그린네일’처럼 지역+시술을 붙여 쓴 표현을 한 번 넣어 주세요." : null,
+      effort: comb === 0 ? "5분" : null,
+      quick: comb === 0,
+      where: comb === 0 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
+    });
+
+    const regionOcc = REGION_WORDS.reduce((s, r) => s + countOcc(nDesc, r), 0);
+    let restDesc = nDesc;
+    let serviceOcc = 0;
+    ["웨딩네일", "젤네일", "페디큐어", "패디큐어", "페디", "속눈썹", "네일샵", "네일아트", "네일"].forEach((w) => {
+      const k = countOcc(restDesc, w);
+      serviceOcc += k;
+      if (k) restDesc = restDesc.split(w).join(" ");
+    });
+    const dens = dl > 0 ? ((regionOcc + serviceOcc) / dl) * 100 : 0;
+    const densPts = dl === 0 ? 0 : dens >= 1 && dens <= 5 ? 2 : dens < 0.5 ? 0 : 1;
+    c2 += densPts;
+    c2Items.push({
+      label: "소개글 키워드 밀도",
+      ok: densPts >= 2,
+      note: `${dens.toFixed(1)}회/100자 (지역 ${regionOcc}회 · 시술 ${serviceOcc}회) · 권장 1~5회`,
+      fix: densPts < 2 ? (dens > 5 ? "같은 키워드가 너무 자주 반복돼 광고성 문구로 보일 수 있어요. 문장을 자연스럽게 다듬어 주세요." : "지역·시술 키워드가 부족해요. 첫 문단과 마지막 문단에 한 번씩 자연스럽게 넣어 주세요.") : null,
+      effort: densPts < 2 ? "10분" : null,
+      quick: densPts < 2,
+      where: densPts < 2 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
+    });
+
     const roadRegion = REGION_WORDS.some((r) => nRoad.includes(r));
     const roadLandmark = ["도보", "역", "출구", "맞은편", "옆"].some((x) => nRoad.includes(x));
-    const d = roadRegion && roadLandmark ? 4 : roadRegion || roadLandmark ? 2 : 0;
+    const d = roadRegion && roadLandmark ? 3 : roadRegion || roadLandmark ? 1 : 0;
     c2 += d;
-    c2Items.push({ label: "오시는 길 지역·랜드마크", ok: d >= 4, note: road ? `${roadRegion ? "지역 ✓" : "지역 ✗"} · ${roadLandmark ? "도보/랜드마크 ✓" : "도보/랜드마크 ✗"}` : "오시는 길 정보 없음", fix: d < 4 ? "오시는 길에 ‘독산동 OO 도보 N분 · OO 맞은편’처럼 지역명과 랜드마크를 함께 적어 주세요." : null });
-    const e = nRoad.includes("주차") ? 3 : 0;
+    c2Items.push({
+      label: "오시는 길 지역·랜드마크",
+      ok: d >= 3,
+      note: road ? `${roadRegion ? "지역 ✓" : "지역 ✗"} · ${roadLandmark ? "도보/랜드마크 ✓" : "도보/랜드마크 ✗"}` : "오시는 길 정보 없음",
+      fix: d < 3 ? "오시는 길에 ‘독산동 OO 도보 N분 · OO 맞은편’처럼 지역명과 랜드마크를 함께 적어 주세요." : null,
+      effort: d < 3 ? "5분" : null,
+      quick: d < 3,
+      where: d < 3 ? "스마트플레이스 → 정보 탭 → 오시는 길" : null,
+    });
+    const e = nRoad.includes("주차") ? 2 : 0;
     c2 += e;
-    c2Items.push({ label: "오시는 길 주차 안내", ok: e > 0, note: e ? "주차 안내 있음" : "주차 안내 없음", fix: e < 3 ? "주차 가능 여부와 주변 공영주차장 안내를 한 줄 넣어 주세요." : null });
+    c2Items.push({
+      label: "오시는 길 주차 안내",
+      ok: e > 0,
+      note: e ? "주차 안내 있음" : "주차 안내 없음",
+      fix: e < 2 ? "주차 가능 여부와 주변 공영주차장 이름·도보 거리를 한 줄 넣어 주세요." : null,
+      effort: e < 2 ? "5분" : null,
+      quick: e < 2,
+      where: e < 2 ? "스마트플레이스 → 정보 탭 → 오시는 길" : null,
+    });
     cats.push({ key: "cat2", title: CAT_META.cat2.title, score: c2, max: CAT_META.cat2.max, items: c2Items });
 
-    // --- cat3: 소식·쿠폰 최신성 (20)
+    // ---------- cat3: 소식 · 쿠폰 최신성 (20) ----------
     let c3 = 0;
     const c3Items = [];
     const f = feeds || {};
     const days = f.latestFeedDaysAgo;
-    const p1 = days == null ? 0 : days <= 3 ? 8 : days <= 7 ? 6 : days <= 14 ? 4 : days <= 30 ? 2 : 0;
+    const p1 = days == null ? 0 : days <= 3 ? 7 : days <= 7 ? 5 : days <= 14 ? 3 : days <= 30 ? 1 : 0;
     c3 += p1;
     c3Items.push({
       label: "최신 소식 발행일",
-      ok: p1 >= 6,
-      note: days != null ? `${fmtDateStr(f.latestFeedDate)} · ${days}일 전 (${p1}점)` : "소식 정보를 불러오지 못했거나 발행 이력 없음",
-      fix: p1 < 6 ? "7일 이내로 새 소식을 올려 주세요. ‘실행 도우미’의 소식 글감 예시를 바로 쓸 수 있어요." : null,
+      ok: p1 >= 5,
+      note: days != null ? `${fmtDateStr(f.latestFeedDate)} · ${days}일 전 (${p1}점) · 권장: 7일 이내` : "소식 정보를 불러오지 못했거나 발행 이력 없음",
+      fix: p1 < 5 ? "7일 이내로 새 소식을 올려 주세요. ‘실행 도우미’의 소식 글감 예시를 바로 쓸 수 있어요." : null,
+      effort: p1 < 5 ? "10분" : null,
+      quick: p1 < 5 && days != null,
+      where: p1 < 5 ? "스마트플레이스 → 소식 → 새 소식 작성" : null,
+    });
+    const recent7 = f.recent7d != null ? Number(f.recent7d) : days != null && days <= 7 ? 1 : 0;
+    const p7 = recent7 >= 1 ? 3 : 0;
+    c3 += p7;
+    c3Items.push({
+      label: "최근 7일 소식 수",
+      ok: p7 > 0,
+      note: `${recent7}건 · 권장: 최근 7일 안에 1건 이상`,
+      fix: p7 === 0 ? "이번 주 안에 소식 1건을 올려 ‘최근 활동’ 신호를 만들어 주세요." : null,
+      effort: p7 === 0 ? "10분" : null,
+      quick: p7 === 0,
+      where: p7 === 0 ? "스마트플레이스 → 소식 → 새 소식 작성" : null,
     });
     const recent = Number(f.recent30d || 0);
-    const p2 = recent >= 4 ? 6 : recent === 3 ? 5 : recent === 2 ? 4 : recent === 1 ? 2 : 0;
+    const p2 = recent >= 6 ? 5 : recent >= 4 ? 4 : recent >= 2 ? 2 : recent === 1 ? 1 : 0;
     c3 += p2;
-    c3Items.push({ label: "최근 30일 소식 수", ok: p2 >= 4, note: `${recent}건 · 목표 4건 이상 (${p2}점)`, fix: p2 < 4 ? "최근 30일에 소식을 4건 이상(주 1회) 올리는 것을 목표로 해 보세요." : null });
+    c3Items.push({
+      label: "최근 30일 소식 수",
+      ok: p2 >= 4,
+      note: `${recent}건 · 목표 주 1회 이상(월 4건+) (${p2}점)`,
+      fix: p2 < 4 ? `최근 30일 소식이 ${recent}건이에요. 주 1회(월 4건) 이상으로 늘려 보세요.` : null,
+      effort: p2 < 4 ? "주 1회" : null,
+      quick: false,
+      where: p2 < 4 ? "스마트플레이스 → 소식" : null,
+    });
     const cnt = Number(f.feedCount || 0);
-    const p3 = cnt >= 12 ? 3 : cnt >= 5 ? 2 : cnt >= 1 ? 1 : 0;
+    const p3 = cnt >= 12 ? 2 : cnt >= 5 ? 1 : 0;
     c3 += p3;
-    c3Items.push({ label: "소식 누적", ok: p3 >= 2, note: `${cnt}건 누적 (${p3}점)`, fix: null });
+    c3Items.push({ label: "소식 누적", ok: p3 >= 1, note: `${cnt}건 누적 (${p3}점)`, fix: null, effort: null, quick: false, where: null });
     const cp = Number(place.couponCount || 0);
     const p4 = cp > 0 ? 3 : 0;
     c3 += p4;
-    c3Items.push({ label: "쿠폰 운영", ok: p4 > 0, note: cp > 0 ? `쿠폰 ${cp}개 운영 중` : "등록된 쿠폰 없음", fix: p4 === 0 ? "첫 방문·리뷰 작성 쿠폰을 등록해 플레이스 첫 화면의 혜택을 만들어 주세요." : null });
+    c3Items.push({
+      label: "쿠폰 운영",
+      ok: p4 > 0,
+      note: cp > 0 ? `쿠폰 ${cp}개 운영 중` : "등록된 쿠폰 없음",
+      fix: p4 === 0 ? "첫 방문·리뷰 작성 쿠폰을 등록해 플레이스 첫 화면의 혜택을 만들어 주세요." : null,
+      effort: p4 === 0 ? "10분" : null,
+      quick: p4 === 0,
+      where: p4 === 0 ? "스마트플레이스 → 쿠폰" : null,
+    });
     cats.push({ key: "cat3", title: CAT_META.cat3.title, score: c3, max: CAT_META.cat3.max, items: c3Items });
 
-    // --- cat4: 메뉴·가격표·사진 구성 (20)
+    // ---------- cat4: 메뉴 · 가격표 · 스타일 사진 (20) ----------
     let c4 = 0;
     const c4Items = [];
     const menus = place.menus || [];
     const mn = menus.length;
-    const m1 = mn >= 5 ? 5 : mn >= 3 ? 4 : mn >= 1 ? 2 : 0;
+    const m1 = mn >= 5 ? 4 : mn >= 3 ? 3 : mn >= 1 ? 1 : 0;
     c4 += m1;
-    c4Items.push({ label: "메뉴 개수", ok: m1 >= 4, note: `${mn}개 · 권장 5개 이상`, fix: m1 < 4 ? "대표 시술(원컬러·아트·패디·속눈썹 등)을 메뉴에 모두 등록해 주세요." : null });
+    c4Items.push({
+      label: "메뉴 등록 수",
+      ok: m1 >= 4,
+      note: `${mn}개 · 권장 5개 이상`,
+      fix: m1 < 4 ? `대표 메뉴가 ${mn}개예요. 원컬러·아트·자석젤·패디·속눈썹연장 중 실제 시술을 5개 이상 등록해 주세요.` : null,
+      effort: m1 < 4 ? "10분" : null,
+      quick: m1 < 4,
+      where: m1 < 4 ? "스마트플레이스 → 메뉴 → 메뉴 편집" : null,
+    });
     const priced = menus.filter((m) => m.price && /\d/.test(String(m.price))).length;
     const m2 = mn === 0 ? 0 : priced === mn ? 3 : priced > 0 ? 1 : 0;
     c4 += m2;
-    c4Items.push({ label: "가격 표기", ok: m2 >= 3, note: mn ? `${priced}/${mn}개 가격 표시` : "메뉴 없음", fix: m2 < 3 && mn > 0 ? "가격이 비어 있는 메뉴에 가격을 채워 주세요." : null });
-    const stl = Number(place.stylesTotal || 0);
-    const m3 = stl >= 50 ? 5 : stl >= 20 ? 4 : stl >= 10 ? 2 : stl > 0 ? 1 : 0;
+    c4Items.push({
+      label: "가격 표기",
+      ok: m2 >= 3,
+      note: mn ? `${priced}/${mn}개 가격 표시` : "메뉴 없음",
+      fix: m2 < 3 && mn > 0 ? "가격이 비어 있는 메뉴에 가격을 채워 주세요." : null,
+      effort: m2 < 3 && mn > 0 ? "5분" : null,
+      quick: m2 < 3 && mn > 0,
+      where: m2 < 3 && mn > 0 ? "스마트플레이스 → 메뉴 → 메뉴 편집" : null,
+    });
+    const menuImgMissing = !!(place.missing && place.missing.menuImage);
+    const m3 = mn === 0 ? 0 : menuImgMissing ? 0 : 3;
     c4 += m3;
-    c4Items.push({ label: "시술 스타일 사진", ok: m3 >= 4, note: `${fmtInt(stl)}개 (${m3}점)`, fix: m3 < 4 ? "시술 직후 사진을 스타일(시술사진)로 꾸준히 올려 주세요. 주 2회 이상이 목표예요." : null });
+    c4Items.push({
+      label: "메뉴 사진",
+      ok: m3 >= 3,
+      note: mn === 0 ? "메뉴 없음" : menuImgMissing ? "플레이스에서 ‘메뉴 사진 누락’으로 표시됨" : "메뉴 사진 있음",
+      fix: m3 < 3 && mn > 0 ? "대표 메뉴 3개의 시술 사진을 메뉴 사진으로 등록해 주세요(플레이스가 메뉴 사진 누락으로 표시하고 있어요)." : null,
+      effort: m3 < 3 && mn > 0 ? "10분" : null,
+      quick: m3 < 3 && mn > 0,
+      where: m3 < 3 && mn > 0 ? "스마트플레이스 → 메뉴 → 메뉴별 사진 등록" : null,
+    });
+    const stl = Number(place.stylesTotal || 0);
+    const m4 = stl >= 50 ? 4 : stl >= 20 ? 3 : stl >= 10 ? 2 : stl > 0 ? 1 : 0;
+    c4 += m4;
+    c4Items.push({
+      label: "시술 스타일 사진 수",
+      ok: m4 >= 3,
+      note: `${fmtInt(stl)}장 (${m4}점) · 50장 이상이면 만점`,
+      fix: m4 < 3 ? "시술 직후 사진을 스타일(시술사진)로 꾸준히 올려 주세요. 주 2회 이상이 목표예요." : null,
+      effort: m4 < 3 ? "주 1회" : null,
+      quick: false,
+      where: m4 < 3 ? "스마트플레이스 → 사진 → 스타일" : null,
+    });
     let photoDays = null;
     if (place.photoDates && place.photoDates.length) {
       const m = String(place.photoDates[0]).match(/(\d{4})\.(\d{2})\.(\d{2})/);
       if (m) photoDays = daysBetween(`${m[1]}-${m[2]}-${m[3]}`);
     }
-    const m4 = photoDays == null ? 0 : photoDays <= 7 ? 4 : photoDays <= 30 ? 3 : photoDays <= 90 ? 1 : 0;
-    c4 += m4;
-    c4Items.push({ label: "최근 사진 업로드", ok: m4 >= 3, note: photoDays != null ? `${photoDays}일 전 사진 (상단 사진 기준)` : "최근 사진 확인 불가", fix: m4 < 3 ? "최근 30일 안에 새 시술 사진을 올려 플레이스가 살아 있음을 보여 주세요." : null });
+    const m5 = photoDays == null ? 0 : photoDays <= 7 ? 3 : photoDays <= 30 ? 2 : photoDays <= 90 ? 1 : 0;
+    c4 += m5;
+    c4Items.push({
+      label: "최근 사진 업로드",
+      ok: m5 >= 2,
+      note: photoDays != null ? `${photoDays}일 전 사진 (상단 사진 기준) · 권장 30일 이내` : "최근 사진 확인 불가",
+      fix: m5 < 2 ? "최근 30일 안에 새 시술 사진을 올려 플레이스가 살아 있음을 보여 주세요." : null,
+      effort: m5 < 2 ? "10분" : null,
+      quick: m5 < 2 && photoDays != null,
+      where: m5 < 2 ? "스마트플레이스 → 사진 → 스타일" : null,
+    });
     const ph = place.photos || {};
     const biz = Number(ph.business || 0);
     const rev = Number(ph.placeReview || 0) + Number(ph.cp0 || 0);
-    const m5 = biz > 0 && rev > 0 ? 3 : biz > 0 || rev > 0 ? 1 : 0;
-    c4 += m5;
-    c4Items.push({ label: "업체·리뷰 사진 표본", ok: m5 >= 3, note: `업체 ${biz} · 리뷰 ${rev} (상단 사진 기준)`, fix: m5 < 3 ? "매장 내부·시술 사진을 업체 사진으로 올리고, 방문자 사진 리뷰를 유도해 주세요." : null });
+    const m6 = biz > 0 && rev > 0 ? 3 : biz > 0 || rev > 0 ? 1 : 0;
+    c4 += m6;
+    c4Items.push({
+      label: "업체·리뷰 사진 표본",
+      ok: m6 >= 3,
+      note: `업체 ${biz} · 리뷰 ${rev} (상단 사진 표본 기준)`,
+      fix: m6 < 3 ? "매장 내부·시술 사진을 업체 사진으로 올리고, 방문자 사진 리뷰를 유도해 주세요." : null,
+      effort: m6 < 3 ? "10분" : null,
+      quick: m6 < 3,
+      where: m6 < 3 ? "스마트플레이스 → 사진 → 업체 사진" : null,
+    });
     cats.push({ key: "cat4", title: CAT_META.cat4.title, score: c4, max: CAT_META.cat4.max, items: c4Items });
 
-    // --- cat5: 리뷰 기반 (15)
+    // ---------- cat5: 리뷰 기반 (15) ----------
     let c5 = 0;
     const c5Items = [];
     const vr = Number(place.visitorReviews || 0);
-    const r1 = vr >= 100 ? 5 : vr >= 50 ? 4 : vr >= 20 ? 2 : vr > 0 ? 1 : 0;
+    const r1 = vr >= 300 ? 5 : vr >= 150 ? 4 : vr >= 100 ? 3 : vr >= 50 ? 2 : vr >= 20 ? 1 : 0;
     c5 += r1;
-    c5Items.push({ label: "방문자 리뷰 수", ok: r1 >= 4, note: `${fmtInt(vr)}개 (${r1}점)`, fix: r1 < 4 ? "시술 후 방문자 리뷰 작성을 자연스럽게 안내해 주세요(사진 리뷰 혜택 등)." : null });
+    c5Items.push({
+      label: "방문자 리뷰 수",
+      ok: r1 >= 4,
+      note: `${fmtInt(vr)}개 (${r1}점) · 300개 이상이면 만점` + (vr < 300 ? ` · 만점까지 +${fmtInt(300 - vr)}개` : ""),
+      fix: r1 < 4 ? `방문자 리뷰를 150개 이상으로 늘려 보세요(+${fmtInt(Math.max(0, 150 - vr))}개). 시술 후 사진 리뷰 작성을 자연스럽게 안내해 주세요.` : null,
+      effort: r1 < 4 ? "꾸준히" : null,
+      quick: false,
+      where: r1 < 4 ? "시술 후 리뷰 안내" : null,
+    });
     const sc = place.visitorScore == null ? null : Number(place.visitorScore);
-    const r2 = sc == null ? 0 : sc >= 4.8 ? 4 : sc >= 4.5 ? 3 : sc >= 4.0 ? 1 : 0;
+    const r2 = sc == null ? 0 : sc >= 4.9 ? 3 : sc >= 4.8 ? 2 : sc >= 4.5 ? 1 : 0;
     c5 += r2;
-    c5Items.push({ label: "평점", ok: r2 >= 3, note: sc != null ? `${sc.toFixed(2)} / 5 (${r2}점)` : "평점 없음", fix: r2 < 3 ? "아쉬운 리뷰에는 빠르게 답글과 보수 안내로 신뢰를 회복해 주세요." : null });
+    c5Items.push({
+      label: "평점",
+      ok: r2 >= 3,
+      note: sc != null ? `${sc.toFixed(2)} / 5 (${r2}점) · 4.9 이상이면 만점` : "평점 없음",
+      fix: r2 < 3 ? "아쉬운 리뷰에는 빠르게 답글과 보수 안내로 신뢰를 회복해 주세요." : null,
+      effort: r2 < 3 ? "꾸준히" : null,
+      quick: false,
+      where: null,
+    });
     const br = Number(place.blogReviews || 0);
-    const r3 = br >= 20 ? 3 : br >= 10 ? 2 : br >= 1 ? 1 : 0;
+    const r3 = br >= 30 ? 4 : br >= 15 ? 3 : br >= 5 ? 2 : br >= 1 ? 1 : 0;
     c5 += r3;
-    c5Items.push({ label: "블로그 리뷰", ok: r3 >= 2, note: `${fmtInt(br)}개 (${r3}점)`, fix: r3 < 2 ? "블로그 후기를 쓰는 고객에게 시술 사진과 함께 플레이스 연결을 안내해 보세요." : null });
+    c5Items.push({
+      label: "블로그 리뷰",
+      ok: r3 >= 3,
+      note: `${fmtInt(br)}개 (${r3}점) · 30개 이상이면 만점` + (br < 30 ? ` · 만점까지 +${fmtInt(30 - br)}개` : ""),
+      fix: r3 < 3 ? "블로그 후기를 쓰는 고객에게 시술 사진과 함께 플레이스 ‘블로그 리뷰’ 연결을 안내해 보세요." : null,
+      effort: r3 < 3 ? "꾸준히" : null,
+      quick: false,
+      where: r3 < 3 ? "블로그 후기 → 플레이스 연결" : null,
+    });
     const ir = Number(place.imageReviews || 0);
     const ar = Number(place.reviewAuthors || 0);
+    const ratio = vr > 0 ? Math.round((ir / vr) * 100) : 0;
     const r4 = ir > 0 && ar >= 30 ? 3 : ir > 0 ? 2 : 0;
     c5 += r4;
-    c5Items.push({ label: "사진 리뷰 · 작성자", ok: r4 >= 2, note: `사진 리뷰 ${fmtInt(ir)} · 작성자 ${fmtInt(ar)} (${r4}점)`, fix: r4 < 2 ? "사진 리뷰를 유도해 플레이스 첫 화면에 시술 사진이 보이게 해 주세요." : null });
+    c5Items.push({
+      label: "사진 리뷰 · 작성자",
+      ok: r4 >= 2,
+      note: `사진 리뷰 ${fmtInt(ir)}(${ratio}%) · 작성자 ${fmtInt(ar)}명 (${r4}점)`,
+      fix: r4 < 2 ? "사진 리뷰를 유도해 플레이스 첫 화면에 시술 사진이 보이게 해 주세요." : null,
+      effort: r4 < 2 ? "꾸준히" : null,
+      quick: false,
+      where: null,
+    });
     cats.push({ key: "cat5", title: CAT_META.cat5.title, score: c5, max: CAT_META.cat5.max, items: c5Items });
 
     const total = cats.reduce((a, c) => a + c.score, 0);
     const grade = total >= 85 ? "매우 좋음" : total >= 70 ? "좋음" : total >= 55 ? "보통" : total >= 40 ? "보완 필요" : "기초 보강";
     const gradeCls = total >= 85 ? "b-ok" : total >= 70 ? "b-key" : total >= 55 ? "b-mid" : total >= 40 ? "b-warn" : "b-bad";
 
-    // 보완 포인트 (부족한 항목 순)
+    // 보완 항목 — 점수 손실(cat.max - score)이 큰 순서
     const fixes = [];
     cats.forEach((c) => {
       c.items.forEach((it) => {
-        if (!it.ok && it.fix) fixes.push({ cat: c.title, label: it.label, fix: it.fix, gap: c.max - c.score });
+        if (!it.ok && it.fix) {
+          fixes.push({
+            cat: c.title,
+            catKey: c.key,
+            label: it.label,
+            fix: it.fix,
+            gap: c.max - c.score,
+            effort: it.effort || "",
+            quick: !!it.quick,
+            where: it.where || "",
+          });
+        }
       });
     });
     fixes.sort((a, b) => b.gap - a.gap);
 
-    return { total, grade, gradeCls, cats, fixes };
+    // 바로 고칠 수 있는 항목(5분 → 10분) / 꾸준히 쌓는 항목
+    const effortRank = (e) => (e === "5분" ? 0 : e === "10분" ? 1 : 2);
+    const quickFixes = fixes
+      .filter((x) => x.quick)
+      .sort((a, b) => effortRank(a.effort) - effortRank(b.effort) || b.gap - a.gap);
+    const steadyFixes = fixes.filter((x) => !x.quick);
+
+    return { total, grade, gradeCls, cats, fixes, quickFixes, steadyFixes };
   }
 
   function renderRing(svgEl, value, max) {
@@ -1171,12 +1614,16 @@
     const catsBox = $("seoCats");
     const detailsBox = $("seoDetails");
     const fixesBox = $("seoFixes");
+    const quickBox = $("seoQuickList");
+    const steadyBox = $("seoSteadyList");
     if (!catsBox || !detailsBox || !fixesBox) return;
     if (!diag) {
       $("seoTotal").innerHTML = "–<small>/100</small>";
       $("seoGrade").textContent = "진단 전";
       $("seoGrade").className = "badge b-idle";
       renderRing($("seoRing"), 0, 100);
+      if (quickBox) quickBox.innerHTML = `<div class="empty">플레이스 정보를 불러오면 표시됩니다.</div>`;
+      if (steadyBox) steadyBox.innerHTML = "";
       return;
     }
     $("seoTotal").innerHTML = `${diag.total}<small>/100</small>`;
@@ -1209,6 +1656,34 @@
         return `<div class="row" style="gap:8px"><div class="row-top"><p class="row-title">${esc(c.title)}</p><b>${c.score} / ${c.max}</b></div>${items}</div>`;
       })
       .join("");
+
+    if (quickBox) {
+      if (diag.quickFixes.length) {
+        quickBox.innerHTML = diag.quickFixes
+          .map(
+            (fx, i) => `<div class="row" style="gap:4px">
+              <div class="row-top"><p class="row-title" style="font-size:13.5px">${i + 1}. ${esc(fx.label)} <span class="badge b-warn">${esc(fx.effort || "바로")}</span></p></div>
+              <p class="row-sub">${esc(fx.fix)}</p>
+              <p class="tiny">경로: ${esc(fx.where || fx.cat)}</p>
+            </div>`
+          )
+          .join("");
+      } else {
+        quickBox.innerHTML = `<div class="empty">지금은 5~10분 안에 고칠 항목이 없어요.</div>`;
+      }
+    }
+    if (steadyBox) {
+      steadyBox.innerHTML = diag.steadyFixes.length
+        ? diag.steadyFixes
+            .map(
+              (fx, i) => `<div class="row" style="gap:4px">
+                <div class="row-top"><p class="row-title" style="font-size:13.5px">${i + 1}. ${esc(fx.label)} <span class="badge b-idle">${esc(fx.effort || "꾸준히")}</span></p></div>
+                <p class="row-sub">${esc(fx.fix)}</p>
+              </div>`
+            )
+            .join("")
+        : `<div class="empty">꾸준히 쌓으면 좋아지는 항목은 지금 모두 충족하고 있어요.</div>`;
+    }
 
     if (diag.fixes.length) {
       fixesBox.innerHTML = `<div class="notice-box info" style="margin-top:4px"><b>보완 포인트 TOP ${Math.min(5, diag.fixes.length)}</b><div class="chk-list" style="margin-top:8px">${diag.fixes
@@ -1360,41 +1835,65 @@
   // ---------------------------------------------------------------------------
   // 실행 도우미 (원클릭 복사)
   // ---------------------------------------------------------------------------
+  function buildStrengthSummary(p) {
+    const pl = p || {};
+    const score = pl.visitorScore != null ? Number(pl.visitorScore).toFixed(2) : "4.98";
+    const vr = fmtInt(pl.visitorReviews != null ? pl.visitorReviews : 205);
+    const stl = fmtInt(pl.stylesTotal != null ? pl.stylesTotal : 54);
+    const hours = pl.hoursSummary || STORE.hours;
+    const addr = pl.roadAddress || STORE.road;
+    const desc = pl.description || "";
+    const onePerson = /1인|1:1/.test(desc) ? "1인샵 1:1 맞춤 시술" : "1:1 맞춤 시술";
+    const lines = [
+      `${onePerson} · 예약 우선제(당일 예약 가능)`,
+      `네이버 방문자 리뷰 ${vr}개 · 평점 ${score} / 5`,
+      `시술 스타일 사진 ${stl}장`,
+      `영업시간 ${hours}`,
+      `위치 ${addr}`,
+    ];
+    return { score, vr, stl, hours, addr, lines };
+  }
+
   function buildHelperContent() {
     const p = state.place || {};
     const feeds = state.feeds || {};
     const addr = p.roadAddress || STORE.road;
     const hours = p.hoursSummary || STORE.hours;
     const tel = p.tel || STORE.tel;
+    const strengths = buildStrengthSummary(p);
+    const score = strengths.score;
+    const vr = strengths.vr;
+    const stl = strengths.stl;
     const kwList = p.keywordList && p.keywordList.length ? p.keywordList : ["독산동네일", "금천구네일"];
     const days = feeds.latestFeedDaysAgo;
     const feedGap = days == null || days > 7;
+    const diag = state.diagnosis || null;
 
     const feedIdeas = [];
 
     feedIdeas.push({
       id: "f1",
       title: "이달의 아트 오픈 소식",
-      text: `🎨 이달의 아트 OPEN\n\n이번 달 그린네일 금천점의 이달의 아트가 새로 나왔어요.\n데일리로도 어울리는 디자인부터 포인트 아트까지 준비했어요.\n\n💅 이달의 아트 55,000원부터 (컬러 변경 가능)\n📍 ${addr}\n⏰ ${hours} · 100% 예약제\n💬 예약은 네이버 예약으로!\n\n#독산동네일 #금천구네일 #독산동젤네일 #이달의아트`,
+      text: `🎨 이달의 아트 OPEN\n\n이번 달 그린네일 금천점의 이달의 아트가 새로 나왔어요.\n데일리로도 어울리는 디자인부터 포인트 아트까지 1인샵 1:1 맞춤으로 준비했어요.\n\n💅 이달의 아트 55,000원부터 (컬러 변경 가능)\n📍 ${addr}\n⏰ ${hours} · 예약 우선제(당일 예약 가능)\n💬 예약은 네이버 예약으로!\n\n#독산동네일 #금천구네일 #독산동젤네일 #이달의아트`,
       reason: "소식은 7일 이내가 가장 좋아요. 이달의 아트는 매달 반복할 수 있는 단골 글감입니다.",
     });
     feedIdeas.push({
       id: "f2",
       title: "신상 컬러·자석젤 입고 소식",
       text: `✨ NEW COLOR 입고\n\n새 시즌 컬러와 자석젤이 입고되었어요.\n빛에 따라 달라지는 영롱한 컬러를 이번 주 시술 사진으로 먼저 만나보세요.\n\n📍 ${addr}\n⏰ ${hours}\n💌 예약·문의: ${tel} / 네이버 예약\n\n#독산동젤네일 #금천구젤네일 #자석젤 #그린네일금천점`,
-      reason: "새 컬러 입고는 사진 1장과 함께 올리면 저장·공유가 잘 되는 소식입니다.",
+      reason: "새 컬러 입고는 사진 1장과 함께 올리면 저장·공유가 잘 되는 소식입니다. 평점 " + score + "·스타일 사진 " + stl + "장 같은 실제 강점을 한 번씩 언급하면 신뢰에 도움이 돼요.",
     });
     feedIdeas.push({
       id: "f3",
       title: "시술 전·후 사진 (스타일 사진 연계)",
-      text: `💅 이번 주 시술 스타일\n\n이번 주 그린네일 금천점에서 만난 손끝을 소개해요.\n원하는 디자인을 말씀해 주시면 1:1 맞춤으로 진행해 드려요.\n\n👉 마음에 드는 디자인은 저장해 두고 예약할 때 보여 주세요!\n📍 ${addr}\n⏰ ${hours}\n\n#독산동네일 #금천구젤네일 #네일아트 #독산역네일`,
-      reason: "시술 사진을 소식과 스타일(시술사진)에 함께 올리면 사진이 쌓여 검색에 도움이 됩니다.",
+      text: `💅 이번 주 시술 스타일\n\n이번 주 그린네일 금천점에서 만난 손끝을 소개해요.\n1인샵이라 예약 시간에 맞춰 1:1 맞춤으로 진행해 드려요.\n\n👉 마음에 드는 디자인은 저장해 두고 예약할 때 보여 주세요!\n📍 ${addr}\n⏰ ${hours}\n\n#독산동네일 #금천구젤네일 #네일아트 #독산역네일`,
+      reason: `시술 사진을 소식과 스타일(시술사진)에 함께 올리면 사진이 쌓여 검색에 도움이 됩니다. 지금 스타일 사진 ${stl}장 보유.`,
     });
     if (feedGap) {
       feedIdeas.push({
         id: "f4",
         title: "예약 가능 시간 안내 (주간)",
-        text: `🗓️ 이번 주 예약 안내\n\n${hours} 100% 예약제로 운영 중이에요.\n당일 예약도 가능하니 원하시는 시간을 네이버 예약으로 확인해 주세요.\n\n📍 ${addr}\n💬 네이버 예약 · 톡톡 · 전화 ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #예약제네일`,
+        text: `🗓️ 이번 주 예약 안내\n\n${hours} 예약 우선제로 운영 중이에요.\n당일 예약도 가능하니 원하시는 시간을 네이버 예약으로 확인해 주세요.\n\n📍 ${addr}\n💬 네이버 예약 · 톡톡 · 전화 ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #예약제네일`,
         reason: `최근 소식이 ${days == null ? "오래" : days + "일"} 지났어요. 예약 안내 소식으로 최신성을 채워 보세요.`,
       });
     }
@@ -1409,7 +1908,7 @@
       feedIdeas.push({
         id: "f5",
         title: "운영 중인 쿠폰 다시 알리기",
-        text: `🎁 진행 중인 쿠폰 안내\n\n지금 그린네일 금천점에서 진행 중인 혜택을 다시 알려 드려요.\n쿠폰은 플레이스 첫 화면에서도 확인할 수 있어요.\n\n📍 ${addr}\n⏰ ${hours}\n💬 네이버 예약으로 편하게 예약해 주세요\n\n#독산동네일 #금천구네일 #네일쿠폰`,
+        text: `🎁 진행 중인 쿠폰 안내\n\n지금 그린네일 금천점에서 진행 중인 혜택을 다시 알려 드려요.\n방문자 리뷰 ${vr}개·평점 ${score}에 감사드리는 마음으로 준비했어요.\n쿠폰은 플레이스 첫 화면에서도 확인할 수 있어요.\n\n📍 ${addr}\n⏰ ${hours}\n💬 네이버 예약으로 편하게 예약해 주세요\n\n#독산동네일 #금천구네일 #네일쿠폰`,
         reason: `쿠폰 ${p.couponCount}개가 운영 중이에요. 쿠폰이 있다는 사실을 소식으로도 알려 보세요.`,
       });
     }
@@ -1417,7 +1916,13 @@
       id: "f6",
       title: "오시는 길 · 주차 안내",
       text: `📍 오시는 길\n\n${addr}\n${p.roadText ? p.roadText.split("\n").filter((l) => l.trim()).slice(0, 3).join("\n") + "\n" : ""}\n⏰ ${hours}\n💬 예약: 네이버 예약 / ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #오시는길`,
-      reason: "오시는 길과 주차 안내는 실제 방문을 결정하는 고객이 가장 많이 보는 정보입니다.",
+      reason: "오시는 길과 주차 안내는 실제 방문을 결정하는 고객이 가장 많이 보는 정보입니다. 공영주차장 이름·도보 거리를 한 줄 보태면 더 좋아요.",
+    });
+    feedIdeas.push({
+      id: "f8",
+      title: "리뷰·평점 감사 소식 (실제 강점 강조)",
+      text: `💚 방문자 리뷰 ${vr}개 · 평점 ${score} 감사합니다\n\n그린네일 금천점을 찾아 주신 덕분에 네이버 평점 ${score}점을 유지하고 있어요.\n1인샵에서 예약 시간에 맞춰 1:1 맞춤으로 정성껏 시술해 드립니다.\n\n📸 지금까지 쌓인 시술 스타일 사진 ${stl}장도 플레이스에서 만나보세요.\n📍 ${addr}\n⏰ ${hours}\n💬 네이버 예약으로 편하게 예약해 주세요\n\n#독산동네일 #금천구네일 #네일샵 #그린네일금천점`,
+      reason: "실제 수치(리뷰 " + vr + "개·평점 " + score + "·스타일 사진 " + stl + "장)를 근거로 보여 주는 감사 소식은 신뢰와 재방문을 함께 챙깁니다.",
     });
     if ((p.facilities || []).some((f) => String(f).includes("속눈썹")) || (p.themes || []).some((t) => String(t).includes("속눈썹"))) {
       feedIdeas.push({
@@ -1430,54 +1935,70 @@
 
     const kwIdeas = [];
     const ordered = kwList.slice(0, 5).join(" · ");
+    const genericKws = kwList.filter((k) => {
+      const nk = normText(k);
+      return !REGION_WORDS.some((r) => nk.includes(r)) && SERVICE_WORDS.some((s) => nk.includes(s));
+    });
     kwIdeas.push({
       id: "k1",
       title: "대표 키워드 5개 (지역+시술 조합)",
       text: ordered,
-      reason: "플레이스 정보 탭의 대표 키워드는 ‘지역+시술’ 조합이 가장 좋아요. 비어 있으면 아래 추천으로 채워 보세요.",
+      reason: genericKws.length
+        ? `지금 대표 키워드에 지역이 없는 일반명(${genericKws.map((k) => "‘" + k + "’").join(", ")})이 들어 있어요. 아래 교체 제안을 참고해 ‘지역+시술’ 조합으로 바꿔 보세요.`
+        : "플레이스 정보 탭의 대표 키워드는 ‘지역+시술’ 조합 5개가 가장 좋아요.",
     });
     kwIdeas.push({
       id: "k2",
-      title: "지역+시술 추천 조합 8개",
-      text: ["독산동 네일", "독산동 젤네일", "금천구 네일", "금천구 젤네일", "독산역 네일", "가산 네일", "금천구 웨딩네일", "시흥동 네일"].join(" · "),
-      reason: "검색량이 큰 지역명과 시술명을 붙여 쓴 조합입니다. 상호·소개글·소식에 자연스럽게 녹여 주세요.",
+      title: "지역+시술 추천 조합 8개 (핵심 4 + 목표 4)",
+      text: ["독산동 네일", "금천구 네일", "독산역 네일", "시흥동 네일", "독산동 젤네일", "금천구 젤네일", "금천구 웨딩네일", "독산동 속눈썹펌"].join(" · "),
+      reason: "앞 4개는 1페이지(상위 75곳) 안에 노출이 확인된 핵심 조합, 뒤 4개는 중장기 목표(롱테일) 조합입니다. 상호·소개글·소식에 자연스럽게 녹여 주세요.",
     });
     kwIdeas.push({
       id: "k3",
       title: "상호 + 키워드 조합 (소개글 제목·소식 제목용)",
-      text: `그린네일 금천점 | 독산동 네일 · 젤네일 · 속눈썹\n독산동 네일 잘하는 곳, 그린네일 금천점\n금천구 젤네일 추천 그린네일 금천점\n독산역 네일 · 가산 네일은 금천구 그린네일 금천점`,
+      text: `그린네일 금천점 | 독산동 네일 · 젤네일 · 속눈썹\n독산동 네일 잘하는 1인샵, 그린네일 금천점\n금천구 젤네일 추천 — 평점 ${score} 그린네일 금천점\n독산역 네일 · 시흥동 네일은 금천구 그린네일 금천점`,
       reason: "상호와 핵심 키워드를 함께 쓰면 지역 검색에서 이름이 함께 노출될 가능성이 올라갑니다.",
     });
     kwIdeas.push({
       id: "k4",
-      title: "플레이스 소개글 첫 문단",
-      text: `금천구 독산동 네일샵 그린네일 금천점입니다.\n독산동 먹자골목 맞은편, 선문고 옆(${addr})에 있어요.\n젤네일 · 페디큐어 · 웨딩네일 · 속눈썹 연장까지 1:1 예약제로 진행합니다.\n독산동 우체국에서 도보 약 5분 거리입니다.`,
-      reason: "소개글 첫 문단에 지역명·시술명·랜드마크를 모두 넣은 예시입니다. 실제 정보와 다른 부분만 고쳐 쓰세요.",
+      title: "플레이스 소개글 첫 문단 (부족 항목 보강)",
+      text: `금천구 독산동 네일샵 그린네일 금천점입니다.\n독산동 먹자골목 랜드마크 맞은편, 선문고 옆(${addr})에 있어요.\n1인샵에서 젤네일 · 페디큐어 · 웨딩네일 · 속눈썹 연장을 예약 우선제(당일 예약 가능)로 1:1 맞춤 진행합니다.\n독산동 우체국에서 도보 약 5분 거리이고, 매장 전용 주차장은 없어 주변 공영주차장을 이용해 주세요.`,
+      reason: "소개글 첫 문단에 지역명·시술명·랜드마크를 모두 넣은 예시입니다. 실제 정보와 다른 부분만 고쳐 쓰세요. 고객 노출용 문구에는 내부 플레이스 ID(숫자)를 넣지 마세요.",
     });
     kwIdeas.push({
       id: "k5",
       title: "오시는 길 문장",
-      text: `📌 오시는 길: ${addr}\n독산동 먹자골목 맞은편, 선문고 옆에 있습니다.\n독산동 우체국에서 도보 약 5분 거리예요.\n매장 전용 주차장은 없어 주변 공영주차장을 이용해 주세요.`,
-      reason: "오시는 길에도 지역명과 도보 시간을 넣으면 지역 검색에 도움이 됩니다.",
+      text: `📌 오시는 길: ${addr}\n독산동 먹자골목 맞은편, 선문고 옆에 있습니다.\n독산동 우체국에서 도보 약 5분 거리예요.\n독산역 [출구]에서 도보 약 [N]분 — 대괄호 부분은 실제 출구·시간으로 바꿔 주세요.\n매장 전용 주차장은 없어 주변 공영주차장을 이용해 주세요.`,
+      reason: "오시는 길에도 지역명(독산동·독산역)과 도보 시간을 넣으면 지역 검색에 도움이 됩니다.",
     });
     kwIdeas.push({
       id: "k6",
       title: "블로그 글 연계 제목 3개",
       text: `독산동 네일 추천 그린네일 금천점 방문 후기 (시술 메뉴명)\n금천구 젤네일 유지력 높이는 방법 — 독산동 그린네일 금천점\n금천구 웨딩네일 받는 시기와 손 관리 — 독산동 그린네일 금천점`,
-      reason: "블로그 후기는 플레이스의 ‘블로그 리뷰’로 연결될 수 있어요. 제목에 지역+시술을 넣어 보세요.",
+      reason: "블로그 후기는 플레이스의 ‘블로그 리뷰’로 연결될 수 있어요. 제목에 지역+시술을 넣어 보세요. 지금 블로그 리뷰 " + fmtInt(p.blogReviews || 0) + "개 · 목표 30개.",
     });
+    if (genericKws.length) {
+      const rec = suggestReplacementKeyword(kwList);
+      const recList = rec.length ? rec : ["독산동 젤네일", "독산역 네일"];
+      kwIdeas.push({
+        id: "k7",
+        title: "일반명 키워드 교체 제안 (바로 수정)",
+        text: `현재 대표 키워드: ${ordered}\n바꿀 키워드: ${genericKws.map((k) => "‘" + k + "’").join(", ")}\n추천 교체: ${recList.map((r) => "‘" + r + "’").join(" 또는 ")}\n예시: ${kwList.map((k) => (genericKws.includes(k) ? recList[genericKws.indexOf(k) % recList.length] : k)).slice(0, 5).join(" · ")}`,
+        reason: "‘네일’·‘네일샵’ 같은 일반명은 지역이 없어 전국 단위 경쟁이 됩니다. 스마트플레이스 → 정보 탭 → 대표 키워드에서 지역+시술 조합으로 교체해 보세요.",
+      });
+    }
 
     const replies = [
       {
         id: "r1",
         title: "사진 리뷰 감사 답글",
-        text: `사진까지 남겨 주셔서 정말 감사합니다! 📸\n올려 주신 사진처럼 손끝까지 예쁘게 관리해 드릴 수 있어 기뻐요.\n시술 후 관리에 궁금한 점이 있으면 언제든 편하게 문의해 주세요.\n다음에 방문하실 때도 정성껏 모시겠습니다. 감사합니다! — 그린네일 금천점`,
+        text: `사진까지 남겨 주셔서 정말 감사합니다! 📸\n1인샵에서 1:1 맞춤으로 정성껏 시술해 드렸는데 사진으로 남겨 주시니 정말 기뻐요.\n시술 후 관리에 궁금한 점이 있으면 언제든 편하게 문의해 주세요.\n다음에 방문하실 때도 정성껏 모시겠습니다. 감사합니다! — 그린네일 금천점`,
         reason: "사진 리뷰는 플레이스 첫 화면에 보여요. 사진 속 디자인 이름을 한 가지 넣으면 더 자연스럽습니다.",
       },
       {
         id: "r2",
         title: "첫 방문 · 원컬러 리뷰 답글",
-        text: `첫 방문으로 그린네일 금천점을 찾아 주셔서 진심으로 감사합니다.\n원하시는 컬러가 마음에 드셨다니 저도 기뻐요.\n손톱 상태와 유지 기간에 맞춰 다음 시술도 편하게 안내해 드릴게요.\n독산동 우체국 도보 5분 거리이니 다음에 또 편하게 방문해 주세요!`,
+        text: `첫 방문으로 그린네일 금천점을 찾아 주셔서 진심으로 감사합니다.\n원하시는 컬러가 마음에 드셨다니 저도 기뻐요.\n1인샵이라 예약 시간에 맞춰 여유 있게 1:1로 진행하고 있어요.\n손톱 상태와 유지 기간에 맞춰 다음 시술도 편하게 안내해 드릴게요.\n독산동 우체국 도보 5분 거리(독산로74길 6, 1층)이니 다음에 또 편하게 방문해 주세요!`,
         reason: "첫 방문 리뷰 답글에 ‘독산동’ 등 지역 단어를 한 번 넣으면 검색에도 도움이 됩니다.",
       },
       {
@@ -1495,7 +2016,7 @@
       {
         id: "r5",
         title: "질문형 리뷰(예약·가격·유지기간) 답글",
-        text: `문의해 주셔서 감사합니다!\n예약은 네이버 예약 · 톡톡 · 전화(${tel})로 편하게 하실 수 있어요.\n영업시간은 ${hours}이며, 100% 예약제로 운영하고 있습니다.\n가격과 유지 기간은 손톱 상태에 따라 달라질 수 있어 예약 시 자세히 안내해 드릴게요.\n궁금한 점이 있으면 언제든 문의해 주세요!`,
+        text: `문의해 주셔서 감사합니다!\n예약은 네이버 예약 · 톡톡 · 전화(${tel})로 편하게 하실 수 있어요.\n영업시간은 ${hours}이며, 예약 우선제(당일 예약 가능)로 운영하고 있습니다.\n가격과 유지 기간은 손톱 상태에 따라 달라질 수 있어 예약 시 자세히 안내해 드릴게요.\n궁금한 점이 있으면 언제든 문의해 주세요!`,
         reason: "질문에 답하면 같은 질문을 하는 다른 고객에게도 정보가 됩니다.",
       },
       {
@@ -1506,7 +2027,22 @@
       },
     ];
 
-    return { feed: feedIdeas, keywords: kwIdeas, replies };
+    const strengthIdeas = [
+      {
+        id: "s1",
+        title: "매장 강점 요약 (소개글·광고 소구점용)",
+        text: strengths.lines.map((l) => "✔ " + l).join("\n"),
+        reason: "플레이스 공개 정보에서 확인한 실제 강점입니다. 소개글 첫 문단·광고 한 줄 소구점·리뷰 답글에 한 가지씩만 자연스럽게 녹여 주세요. 고객에게 보여 줄 문구에는 내부 플레이스 ID(숫자)를 넣지 않습니다.",
+      },
+    ];
+    const focus = diag
+      ? {
+          quick: diag.quickFixes,
+          steady: diag.steadyFixes,
+        }
+      : { quick: [], steady: [] };
+
+    return { feed: feedIdeas, keywords: kwIdeas, replies, strengths: strengthIdeas, focus };
   }
 
   function renderCopyList(containerId, items, prefix) {
@@ -1529,7 +2065,7 @@
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-copy-id");
         const [pfx, key] = id.split(":");
-        const src = pfx === "feed" ? state.helper.feed : pfx === "kw" ? state.helper.keywords : pfx === "reply" ? state.helper.replies : state.helper.adsIdeas;
+        const src = pfx === "feed" ? state.helper.feed : pfx === "kw" ? state.helper.keywords : pfx === "reply" ? state.helper.replies : pfx === "strength" ? state.helper.strengths : state.helper.adsIdeas;
         const it = (src || []).find((x) => x.id === key);
         if (it) copyText(it.text, btn);
       });
@@ -1542,10 +2078,32 @@
     state.helper.feed = content.feed;
     state.helper.keywords = content.keywords;
     state.helper.replies = content.replies;
+    state.helper.strengths = content.strengths;
+    state.helper.focus = content.focus;
     renderCopyList("helperFeed", state.helper.feed, "feed");
     renderCopyList("helperKeywords", state.helper.keywords, "kw");
     renderCopyList("helperReplies", state.helper.replies, "reply");
+    renderCopyList("helperStrengths", state.helper.strengths, "strength");
     if (state.helper.adsIdeas) renderCopyList("adsCopyIdeas", state.helper.adsIdeas, "ads");
+
+    const focusBox = $("helperFocus");
+    if (focusBox) {
+      const fx = content.focus || { quick: [], steady: [] };
+      const blocks = [];
+      if (fx.quick.length) {
+        blocks.push(`<div class="row" style="gap:6px"><div class="row-top"><p class="row-title">① 바로 고칠 수 있는 항목 <span class="badge b-warn">${fx.quick.length}개</span></p></div>${fx.quick
+          .map((f, i) => `<p class="row-sub"><b>${i + 1}. ${esc(f.label)}</b> <span class="badge b-idle">${esc(f.effort || "바로")}</span><br>${esc(f.fix)}</p>`)
+          .join("")}</div>`);
+      }
+      if (fx.steady.length) {
+        blocks.push(`<div class="row" style="gap:6px"><div class="row-top"><p class="row-title">② 꾸준히 쌓는 항목 <span class="badge b-idle">${fx.steady.length}개</span></p></div>${fx.steady
+          .map((f, i) => `<p class="row-sub"><b>${i + 1}. ${esc(f.label)}</b> <span class="badge b-idle">${esc(f.effort || "꾸준히")}</span><br>${esc(f.fix)}</p>`)
+          .join("")}</div>`);
+      }
+      focusBox.innerHTML = blocks.length
+        ? blocks.join("")
+        : `<div class="empty">플레이스 정보를 불러오면 진단 결과에 맞춘 실행 순서가 표시됩니다.</div>`;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1644,22 +2202,98 @@
     $("outRatioSub").textContent = m.ratio != null ? "이번 입력의 CPC ÷ 입찰가" : ratioAvg != null ? `기록 평균 ${(ratioAvg * 100).toFixed(0)}%` : "기록 없음 · 가정값 70%";
     $("outRank").textContent = rec.avgRnk != null ? `${Number(rec.avgRnk).toFixed(1)}위` : "–";
 
-    // 시뮬레이션 차트
+    renderAdsFormMsg(rec);
+
+    // 시뮬레이션 차트 + 입찰가·예산 시나리오 표
     const simEl = $("adsSimChart");
+    const bidTableEl = $("adsSimTable");
+    const budgetTableEl = $("adsBudgetTable");
     if (!simEl) return;
     if (bid == null || bid <= 0 || budget == null || budget <= 0) {
       simEl.innerHTML = `<div class="empty">입찰가·예산을 입력하면 입찰가 구간별 예상 클릭수·노출수가 표시됩니다.</div>`;
+      if (bidTableEl) bidTableEl.innerHTML = "";
+      if (budgetTableEl) budgetTableEl.innerHTML = "";
       return;
     }
     const factors = [0.5, 0.75, 1, 1.25, 1.5];
-    const groups = factors.map((f) => {
+    const pctLabel = (f) => (f === 1 ? "현재" : (f < 1 ? "−" : "+") + Math.round(Math.abs(f - 1) * 100) + "%");
+    const scenarios = factors.map((f) => {
       const b = Math.max(10, Math.round(bid * f));
       const cpc = b * ratioUsed;
       const clicks = cpc > 0 ? budget / cpc : 0;
       const impr = clicks / (ctrForSim / 100);
-      return { label: `${b.toLocaleString("ko-KR")}원${f === 1 ? "(현재)" : ""}`, a: clicks, b: impr / 10, aDisp: Math.round(clicks).toLocaleString("ko-KR"), bDisp: Math.round(impr).toLocaleString("ko-KR") };
+      return { factor: f, bid: b, cpc, clicks, impr, isCurrent: f === 1 };
     });
+    const groups = scenarios.map((s) => ({
+      label: `${s.bid.toLocaleString("ko-KR")}원${s.isCurrent ? "(현재)" : ""}`,
+      a: s.clicks,
+      b: s.impr / 10,
+      aDisp: Math.round(s.clicks).toLocaleString("ko-KR"),
+      bDisp: Math.round(s.impr).toLocaleString("ko-KR"),
+    }));
     simEl.innerHTML = svgGroupedBars(groups, "var(--key)", "var(--key-2)", "입찰가별 예상 클릭·노출");
+
+    if (bidTableEl) {
+      bidTableEl.innerHTML = `<div class="table-scroll" style="margin-top:10px"><table class="data sim-table" style="min-width:420px">
+        <thead><tr><th>입찰가 시나리오</th><th class="num">입찰가</th><th class="num">예상 CPC</th><th class="num">일 예상 클릭</th><th class="num">일 예상 노출</th></tr></thead>
+        <tbody>${scenarios
+          .map(
+            (s) => `<tr${s.isCurrent ? ' style="font-weight:800;background:var(--key-soft)"' : ""}>
+              <td>${pctLabel(s.factor)}</td>
+              <td class="num">${fmtWon(s.bid)}</td>
+              <td class="num">${fmtWon(s.cpc)}</td>
+              <td class="num">${Math.round(s.clicks).toLocaleString("ko-KR")}회</td>
+              <td class="num">${Math.round(s.impr).toLocaleString("ko-KR")}회</td>
+            </tr>`
+          )
+          .join("")}</tbody></table></div>`;
+    }
+    if (budgetTableEl) {
+      const rows = factors.map((f) => {
+        const bd = budget * f;
+        const clicks = cpcForSim > 0 ? bd / cpcForSim : 0;
+        const impr = clicks / (ctrForSim / 100);
+        return { factor: f, budget: bd, clicks, impr };
+      });
+      budgetTableEl.innerHTML = `<div class="table-scroll" style="margin-top:10px"><table class="data sim-table" style="min-width:420px">
+        <thead><tr><th>예산 시나리오</th><th class="num">일 예산</th><th class="num">일 예상 클릭</th><th class="num">일 예상 노출</th><th class="num">월 예상 비용</th></tr></thead>
+        <tbody>${rows
+          .map(
+            (s) => `<tr${s.factor === 1 ? ' style="font-weight:800;background:var(--key-soft)"' : ""}>
+              <td>${pctLabel(s.factor)}</td>
+              <td class="num">${fmtWon(s.budget)}</td>
+              <td class="num">${Math.round(s.clicks).toLocaleString("ko-KR")}회</td>
+              <td class="num">${Math.round(s.impr).toLocaleString("ko-KR")}회</td>
+              <td class="num">${fmtWon(s.budget * 30)}</td>
+            </tr>`
+          )
+          .join("")}</tbody></table></div>`;
+    }
+  }
+
+  function validateAdsInputs(f) {
+    const errors = [];
+    const warnings = [];
+    const keys = ["budget", "bid", "impressions", "clicks", "spendIn", "avgRnk"];
+    if (keys.some((k) => f[k] != null && f[k] < 0)) errors.push("값은 0 이상의 숫자로 입력해 주세요.");
+    if (f.impressions != null && f.clicks != null && f.clicks > f.impressions) errors.push("클릭수가 노출수보다 클 수 없어요. 값을 확인해 주세요.");
+    if (f.avgRnk != null && f.avgRnk < 1) errors.push("평균 노출 순위는 1 이상이어야 해요(1위가 가장 위).");
+    if (f.avgRnk != null && f.avgRnk > 100) warnings.push("평균 노출 순위가 100위 밖이면 순위가 낮은 상태예요. 입찰가·소재를 점검해 보세요.");
+    if (f.budget != null && f.spendIn != null && f.spendIn > f.budget) warnings.push("실제 지출이 일일 예산보다 커요. 예산을 다 쓴 뒤이거나 입력값이 다를 수 있어요.");
+    if (f.spendIn != null && f.spendIn > 0 && f.clicks != null && f.clicks === 0) warnings.push("지출이 있는데 클릭수가 0이에요. 클릭수를 확인해 주세요.");
+    if (f.budget != null && f.bid != null && f.bid > f.budget) warnings.push("입찰가가 일일 예산보다 커요. 하루에 클릭 1회도 못 할 수 있어요.");
+    if (f.impressions != null && f.impressions > 0 && f.clicks != null && f.clicks === 0) warnings.push("노출은 있는데 클릭이 0이면 CTR 0%예요. 대표 사진·한 줄 소구점을 점검해 보세요.");
+    return { errors: Array.from(new Set(errors)), warnings: Array.from(new Set(warnings)) };
+  }
+
+  function renderAdsFormMsg(rec) {
+    const box = $("adsFormMsg");
+    if (!box) return null;
+    const v = validateAdsInputs(rec);
+    if (v.errors.length) box.innerHTML = v.errors.map((e) => `<div class="notice-box" style="margin-top:8px">⚠ ${esc(e)}</div>`).join("");
+    else if (v.warnings.length) box.innerHTML = v.warnings.map((w) => `<div class="notice-box info" style="margin-top:8px">※ ${esc(w)}</div>`).join("");
+    else box.innerHTML = "";
+    return v;
   }
 
   function svgGroupedBars(groups, colorA, colorB, aria) {
@@ -1791,6 +2425,12 @@
     const f = readAdsForm();
     if (f.budget == null && f.bid == null && f.impressions == null && f.clicks == null && f.avgRnk == null) {
       showToast("저장할 값을 먼저 입력해 주세요");
+      return;
+    }
+    const v = validateAdsInputs(f);
+    if (v.errors.length) {
+      renderAdsFormMsg(f);
+      showToast(v.errors[0]);
       return;
     }
     const rec = { id: "a" + Date.now(), ...f };
