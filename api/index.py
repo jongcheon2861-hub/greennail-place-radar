@@ -256,6 +256,10 @@ class NaverParseError(Exception):
     pass
 
 
+class NaverNotFound(Exception):
+    pass
+
+
 def _wait_gap() -> None:
     with _GAP_LOCK:
         now = time.monotonic()
@@ -445,7 +449,7 @@ def _parse_place_html(html_text: str, pid: str) -> dict:
 
     base = ap.get(f"PlaceDetailBase:{pid}")
     if not isinstance(base, dict):
-        raise NaverParseError("플레이스 기본 정보를 찾지 못했어요.")
+        raise NaverNotFound("플레이스 정보를 찾지 못했어요(존재하지 않는 ID이거나 비공개 플레이스).")
 
     rq = ap.get("ROOT_QUERY") or {}
     pd: dict | None = None
@@ -903,6 +907,8 @@ def api_place():
         return jsonify(env)
     except NaverBlocked as exc:
         return _blocked_response(exc)
+    except NaverNotFound as exc:
+        return jsonify(ok=False, blocked=False, code="not_found", error=str(exc), checked_at=_iso()), 404
     except NaverParseError as exc:
         return jsonify(ok=False, blocked=False, code="parse", error=str(exc), checked_at=_iso()), 502
     except ValueError as exc:
@@ -920,6 +926,8 @@ def api_feeds():
         return jsonify(env)
     except NaverBlocked as exc:
         return _blocked_response(exc)
+    except NaverNotFound as exc:
+        return jsonify(ok=False, blocked=False, code="not_found", error=str(exc), checked_at=_iso()), 404
     except NaverParseError as exc:
         return jsonify(ok=False, blocked=False, code="parse", error=str(exc), checked_at=_iso()), 502
     except ValueError as exc:
