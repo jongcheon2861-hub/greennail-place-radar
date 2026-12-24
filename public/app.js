@@ -1416,7 +1416,7 @@
     const promo = `${ctx.neighborhood} 젤네일, 웨딩네일, 속눈썹 1:1 예약제, 주말 영업, ${ctx.parkingArea} 공영주차장 ${ctx.parkingMin}분`;
     const title = `${ctx.neighborhood} 젤네일 웨딩네일 1인샵 ${ctx.name}`;
 
-    const curDescLen = smartPlaceCharCount(String(p.description || ""));
+    const curDescLen = smartPlaceCharCount(String(p.description || "").replace(/\s+/g, " ").trim()); // 상세 진단의 ‘소개글 분량’과 같은 기준(줄바꿈·연속 공백 1칸)
     const curRoadLen = smartPlaceCharCount(String(p.roadText || ""));
     const introNote = `현재 플레이스 소개글은 ${curDescLen}자${curDescLen > 600 ? " (600자 제한 초과)" : ""}입니다. 이 완성본은 ${smartPlaceCharCount(intro)}자입니다. 스마트플레이스 → 정보 탭 → 소개글(또는 상세 소개 설명)에 붙여넣으세요.`;
     const roadNote = `현재 오시는 길 등록 내용은 ${curRoadLen}자입니다. 이 완성본은 ${smartPlaceCharCount(road)}자입니다. 스마트플레이스 → 정보 탭 → 오시는 길에 붙여넣으세요.`;
