@@ -1,7 +1,0 @@
-place_radar.db
-*.db
-__pycache__/
-*.pyc
-.venv/
-.vercel
-.DS_Store
