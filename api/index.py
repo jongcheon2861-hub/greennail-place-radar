@@ -50,15 +50,37 @@ UA_MOBILE = (
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 )
 
+# 핵심 추적 키워드 — 2026-12-24 실측에서 1페이지(상위 75곳) 안에 노출이 확인된
+# 지역+시술 조합만 기본 점검 목록에 둔다: 독산동 네일 9위 · 금천구 네일 19위 ·
+# 독산역 네일 35위 · 시흥동 네일 50위. (띄어쓰기는 네이버가 같게 처리해
+# '독산동네일'도 '독산동 네일'과 같은 결과 9위 — 실측 확인)
 DEFAULT_KEYWORDS = [
     "독산동 네일",
-    "독산동 젤네일",
     "금천구 네일",
-    "금천구 젤네일",
     "독산역 네일",
+    "시흥동 네일",
+]
+
+# 목표(롱테일) 키워드 — 기본 점검 목록에는 넣지 않고 별도 그룹으로 안내한다.
+# 상위 75곳 밖이거나 검색 결과 전체에 없는 키워드라 중장기 목표로 추적한다.
+GOAL_KEYWORDS = [
+    "독산동 젤네일",
+    "금천구 젤네일",
     "가산 네일",
     "금천구 웨딩네일",
+    "독산역 젤네일",
+    "독산동 속눈썹펌",
 ]
+
+# 네이버 지도 모바일 검색 결과는 1페이지에 상위 75곳만 공개된다.
+# 2026-12-24 실측: m.map.naver.com/search2/search.naver 에 page=2 · start=76 · pageNo=2 를
+# 붙여도 같은 1페이지(75곳)만 반환했다(겹침 75/75). 지도 PC API(v5)는 HTML 로 응답해 파싱 불가.
+# 따라서 공개 페이지만으로는 75곳 밖 순위를 확인할 수 없다.
+SCAN_LIMIT = 75
+SCAN_LIMIT_NOTE = (
+    "네이버 지도 모바일 검색은 1페이지에 상위 75곳까지만 공개돼요. 다음 페이지를 요청해도"
+    " 같은 1페이지가 돌아와서 75곳 밖 순위는 확인할 수 없어요(2026-12-24 실측)."
+)
 
 # 네이버 요청 간 최소 간격(초) — 같은 인스턴스에서 연속 호출을 완화
 _MIN_GAP_S = 1.4
@@ -694,6 +716,7 @@ def _parse_feed_html(html_text: str) -> dict:
     today = _kst_now().date()
     latest_date = ""
     latest_days = None
+    recent7 = 0
     recent30 = 0
     for f in place_feeds:
         if f["date"] and (not latest_date or f["date"] > latest_date):
@@ -711,7 +734,10 @@ def _parse_feed_html(html_text: str) -> dict:
             d = dt.date.fromisoformat(f["date"])
         except ValueError:
             continue
-        if 0 <= (today - d).days <= 30:
+        age = (today - d).days
+        if 0 <= age <= 7:
+            recent7 += 1
+        if 0 <= age <= 30:
             recent30 += 1
 
     has_more = False
@@ -727,6 +753,7 @@ def _parse_feed_html(html_text: str) -> dict:
     return {
         "latestFeedDate": latest_date,
         "latestFeedDaysAgo": latest_days,
+        "recent7d": recent7,
         "recent30d": recent30,
         "feedCount": len(place_feeds),
         "blogPostCount": len(blog_posts),
@@ -796,17 +823,42 @@ def _parse_rank_payload(payload: dict, keyword: str) -> dict:
             )
     competitors = [t for t in top if not t["isUs"]][:5]
     scanned = len(items)
+    # '상위 75곳 밖' 상태를 더 분명하게 나눈다.
+    # - 검색 결과 전체(<=75곳)를 다 봤는데 없으면: 전체 N곳에 없음
+    # - 전체가 75곳보다 많은데 1페이지에 없으면: 상위 75곳 밖
+    # - 검색 결과 0곳: 검색 결과 없음
+    total_int = int(total) if isinstance(total, (int, float)) else None
+    if our_rank is not None:
+        rank_label = f"{our_rank}위"
+        out_reason = ""
+    elif total_int == 0 or scanned == 0:
+        rank_label = "검색 결과 없음"
+        out_reason = "이 키워드로 네이버 지도 검색 결과가 없어요."
+    elif total_int is not None and total_int <= scanned:
+        rank_label = f"전체 {total_int}곳에 없음"
+        out_reason = f"검색 결과 전체 {total_int}곳을 확인했지만 우리 매장이 없어요. 키워드를 바꿔 보세요."
+    else:
+        rank_label = f"상위 {scanned}곳 밖"
+        out_reason = (
+            f"검색 결과 전체 {total_int}곳 중 1페이지 상위 {scanned}곳 안에 없어요. "
+            f"{SCAN_LIMIT_NOTE}"
+            if total_int is not None
+            else f"1페이지 상위 {scanned}곳 안에 없어요. {SCAN_LIMIT_NOTE}"
+        )
     return {
         "keyword": keyword,
         "placeId": OUR_PLACE_ID,
         "found": our_rank is not None,
         "rank": our_rank,
-        "rankLabel": f"{our_rank}위" if our_rank else f"상위 {scanned}곳 밖",
+        "rankLabel": rank_label,
+        "outReason": out_reason,
         "totalCount": total,
         "scanned": scanned,
         "maxScan": scanned,
+        "scanLimit": SCAN_LIMIT,
         "hasNextPage": bool(page_info.get("hasNextPage")),
-        "scope": f"네이버 지도 모바일 검색 결과 상위 {scanned}곳 기준",
+        "scope": f"네이버 지도 모바일 검색 1페이지 상위 {scanned}곳 기준"
+        + (f" (검색 결과 전체 {total_int}곳)" if total_int is not None else ""),
         "top": top,
         "competitors": competitors,
     }
@@ -890,6 +942,9 @@ def api_config():
         placeId=OUR_PLACE_ID,
         placeName=OUR_PLACE_NAME,
         keywords=DEFAULT_KEYWORDS,
+        goalKeywords=GOAL_KEYWORDS,
+        scanLimit=SCAN_LIMIT,
+        scanLimitNote=SCAN_LIMIT_NOTE,
         placeUrl=f"https://pcmap.place.naver.com/place/{OUR_PLACE_ID}/home",
         naverMapUrl=f"https://m.map.naver.com/search2/search.naver?query={urllib.parse.quote('그린네일 금천점')}&sm=hty&style=v5",
         time=_iso(),
