@@ -1226,7 +1226,7 @@
     "감사합니다", "진행", "운영", "준비", "있는", "위해", "통해", "대한", "모든", "매번", "함께", "위치",
   ];
   const MENU_STOP = ["첫방문", "best", "이달의", "추천", "세트", "할인", "이벤트", "신규", "단품", "옵션", "기본", "고급", "한정", "신상", "특별", "보통"];
-  const FALSE_DONG = ["운동", "행동", "활동", "변동", "자동", "수동", "공동", "노동", "감동", "합동", "이동", "진동", "부동", "소동", "유동", "시동", "작동", "구동", "대동", "폭동", "충동", "전지역", "지역"];
+  const FALSE_DONG = ["운동", "행동", "활동", "변동", "자동", "수동", "공동", "노동", "감동", "합동", "이동", "진동", "부동", "소동", "유동", "시동", "작동", "구동", "대동", "폭동", "충동", "반려동", "전지역", "지역"];
 
   function buildPlaceProfile(place) {
     const p = place || {};
@@ -1274,6 +1274,8 @@
     });
     stations.slice(0, 1).forEach(pushRegion);
 
+    // 업종·메뉴명은 지명이 아니다 (예: 소고기구이 → '소고기구', 짬뽕냉면)
+    const nonRegionText = [String(p.category || ""), ...(p.menus || []).map((m) => String((m && m.name) || ""))].join(" ");
     const dongFrom = (text) => {
       String(text || "")
         .split(/[\s,./()\[\]{}:;!?~|·‘’"'\-]+/)
@@ -1282,6 +1284,7 @@
           const m = String(tok).match(/^([가-힣]{2,5}(?:동|읍|면|구))/);
           if (!m) return;
           const t = m[1];
+          if (t && nonRegionText.includes(t)) return;
           if (FALSE_DONG.includes(t) || VERB_END_RE.test(t) || /(전지역|지역|지구|구청|구민)$/.test(t)) return;
           if (district === t || neighborhood === t) return;
           pushRegion(t);
