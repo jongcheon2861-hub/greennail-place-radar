@@ -830,7 +830,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 경쟁 샵 비교
+  // 경쟁 매장 비교
   // ---------------------------------------------------------------------------
   function renderCompeteSelect() {
     const sel = $("competeKwSelect");
@@ -872,6 +872,9 @@
         status.className = "badge b-idle";
         status.textContent = "대기";
       }
+      head.innerHTML = "";
+      body.innerHTML = `<tr><td colspan="7"><div class="empty">키워드를 고르고 ‘상위 5곳 비교 불러오기’를 눌러 주세요. 먼저 ‘대시보드’에서 순위 점검을 하면 순위 데이터가 준비됩니다.</div></td></tr>`;
+      if (cardsBox) cardsBox.innerHTML = `<div class="empty">비교를 불러오면 경쟁 매장별 카드가 표시됩니다.</div>`;
       const gapsBox = $("competeGaps");
       if (gapsBox && !state.compete.loading) {
         gapsBox.innerHTML = `<div class="empty">‘상위 5곳 비교 불러오기’를 누르면 격차가 표시됩니다.</div>`;
@@ -1034,7 +1037,7 @@
       .filter((r) => r && r.status === "ok" && r.data)
       .map((r) => r.data);
     if (!loaded.length) {
-      box.innerHTML = `<div class="empty"><span class="spin"></span> 경쟁 샵 정보를 불러오면 상위 5곳과의 숫자 격차가 표시됩니다.</div>`;
+      box.innerHTML = `<div class="empty"><span class="spin"></span> 경쟁 매장 정보를 불러오면 상위 5곳과의 숫자 격차가 표시됩니다.</div>`;
       return;
     }
     const n = loaded.length;
@@ -1075,7 +1078,7 @@
         ? `<span class="badge b-ok">운영 중 ✓</span>`
         : k > 0
         ? `<span class="badge b-warn">+ 소식 등록 필요</span>`
-        : `<span class="badge b-idle">경쟁 샵도 미운영</span>`;
+        : `<span class="badge b-idle">경쟁 매장도 미운영</span>`;
       rows.push(gapRowHtml("소식(피드) 운영", us.feedExist ? "운영 중" : "없음", `상위 ${n}곳 중 ${k}곳 운영`, badge));
     }
     {
@@ -1085,7 +1088,7 @@
         ? `<span class="badge b-ok">쿠폰 ${ours}개 ✓</span>`
         : k > 0
         ? `<span class="badge b-warn">+ 쿠폰 등록 필요</span>`
-        : `<span class="badge b-idle">경쟁 샵도 없음</span>`;
+        : `<span class="badge b-idle">경쟁 매장도 없음</span>`;
       rows.push(gapRowHtml("쿠폰", ours > 0 ? `${ours}개` : "없음", `상위 ${n}곳 중 ${k}곳 보유`, badge));
     }
     {
@@ -1094,11 +1097,11 @@
         ? `<span class="badge b-ok">예약 연결 ✓</span>`
         : k > 0
         ? `<span class="badge b-warn">+ 예약 링크 필요</span>`
-        : `<span class="badge b-idle">경쟁 샵도 없음</span>`;
+        : `<span class="badge b-idle">경쟁 매장도 없음</span>`;
       rows.push(gapRowHtml("네이버 예약", us.bookingUrl ? "예약 연결" : "없음", `상위 ${comps.length}곳 중 ${k}곳 연결`, badge));
     }
     const behind = rows.filter((r) => r.includes("b-warn")).length;
-    box.innerHTML = `<p class="card-note tiny" style="margin:0 0 8px">비교 가능한 경쟁 샵 <b>${n}곳</b>의 평균과 비교했어요. <b>+N 필요</b>는 평균에 도달하려면 더 필요한 숫자입니다.${behind === 0 ? " 지금은 모든 항목이 상위 5곳 평균 이상이에요." : ""}</p><div class="gap-list">${rows.join("")}</div>`;
+    box.innerHTML = `<p class="card-note tiny" style="margin:0 0 8px">비교 가능한 경쟁 매장 <b>${n}곳</b>의 평균과 비교했어요. <b>+N 필요</b>는 평균에 도달하려면 더 필요한 숫자입니다.${behind === 0 ? " 지금은 모든 항목이 상위 5곳 평균 이상이에요." : ""}</p><div class="gap-list">${rows.join("")}</div>`;
   }
 
   async function loadCompete() {
@@ -1547,14 +1550,19 @@
     const regions = prof.regions;
     if (!primary || !regions.length) return [];
     const out = [];
+    const defaults = buildDefaultKeywords(place).map((k) => normText(k));
     const add = (kw, note) => {
       const k = String(kw || "").replace(/\s+/g, " ").trim();
-      if (!k || out.some((x) => normText(x.kw) === normText(k))) return;
+      if (!k) return;
+      const nk = normText(k);
+      if (defaults.includes(nk)) return; // 이미 기본 추적 키워드에 있으면 목표에서 제외
+      if (out.some((x) => normText(x.kw) === nk)) return;
       out.push({ kw: k, note: note || "" });
     };
     add(`${regions[0]} ${svc2}`, "서비스·메뉴 확장 1순위");
     if (regions[1]) add(`${regions[1]} ${svc2}`, `${regions[1]} 전체 검색`);
-    add(`${regions[regions.length > 4 ? 4 : regions.length - 1]} ${primary}`, "인접 지역");
+    const extraRegion = regions.slice(4)[0];
+    if (extraRegion) add(`${extraRegion} ${primary}`, "인접 지역");
     if (regions[1]) add(`${regions[1]} ${svc3}`, "롱테일 조합");
     if (regions[2]) add(`${regions[2]} ${svc2}`, "역세권 + 서비스 조합");
     if (prof.features[0] && regions[0]) add(`${regions[0]} ${prof.features[0]}`, `${prof.features[0]} 운영 연결`);
@@ -3974,6 +3982,10 @@
       rankBadge.className = "badge b-idle";
       rankBadge.textContent = "점검 전";
     }
+    const progCard = $("rankProgressCard");
+    if (progCard) progCard.classList.add("hidden");
+    const progBar = $("rankProgressBar");
+    if (progBar) progBar.style.width = "0%";
     renderHistSelect();
     renderCompeteSelect();
     renderCompeteTable();
