@@ -1,10 +1,12 @@
-"""그린네일 플레이스 레이더 API (Flask).
+"""플레이스 레이더 API (Flask) — 전 업종 · 전 업체 지원.
 
 네이버 지도 · 네이버 플레이스의 **공개 웹 페이지**만 읽어서
-- 그린네일 금천점(플레이스 ID 1918544219)의 핵심 지표(방문자 리뷰 · 블로그 리뷰 · 평점 · 메뉴 · 사진 · 소식 등)
-- 키워드별 네이버 지도 검색 노출 순위(상위 75곳 기준)
-- 키워드 상위 업체(경쟁 샵) 정보
-을 돌려줍니다.
+- 매장명 검색(네이버 지도 모바일 검색 결과 목록)
+- 플레이스 공개 정보(방문자 리뷰 · 블로그 리뷰 · 평점 · 메뉴 · 사진 · 소식 · 주차 안내 등)
+- 키워드별 네이버 지도 검색 노출 순위(상위 75곳 기준) — 매장(place id)별로 조회
+- 키워드 상위 업체(경쟁 매장) 정보
+을 돌려줍니다. 기본값은 그린네일 금천점(플레이스 ID 1918544219)이고, 다른 업체는
+`id=` 또는 `url=`(네이버 플레이스 URL)로 지정할 수 있습니다.
 
 원칙
 - 유료 API · 로그인 · 캡차 우회 없음. 공개 페이지만 조회합니다.
@@ -50,27 +52,9 @@ UA_MOBILE = (
     "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 )
 
-# 핵심 추적 키워드 — 2026-12-24 실측에서 1페이지(상위 75곳) 안에 노출이 확인된
-# 지역+시술 조합만 기본 점검 목록에 둔다: 독산동 네일 9위 · 금천구 네일 19위 ·
-# 독산역 네일 35위 · 시흥동 네일 50위. (띄어쓰기는 네이버가 같게 처리해
-# '독산동네일'도 '독산동 네일'과 같은 결과 9위 — 실측 확인)
-DEFAULT_KEYWORDS = [
-    "독산동 네일",
-    "금천구 네일",
-    "독산역 네일",
-    "시흥동 네일",
-]
-
-# 목표(롱테일) 키워드 — 기본 점검 목록에는 넣지 않고 별도 그룹으로 안내한다.
-# 상위 75곳 밖이거나 검색 결과 전체에 없는 키워드라 중장기 목표로 추적한다.
-GOAL_KEYWORDS = [
-    "독산동 젤네일",
-    "금천구 젤네일",
-    "가산 네일",
-    "금천구 웨딩네일",
-    "독산역 젤네일",
-    "독산동 속눈썹펌",
-]
+# 기본 매장(그린네일 금천점)만 백엔드에 남긴다. 기본 추적 키워드·목표 키워드는
+# 업종 고정 단어 없이 프론트엔드가 조회된 매장의 주소·업종·메뉴·대표 키워드에서
+# 동적으로 만든다(전 업종 지원).
 
 # 네이버 지도 모바일 검색 결과는 1페이지에 상위 75곳만 공개된다.
 # 2026-12-24 실측: m.map.naver.com/search2/search.naver 에 page=2 · start=76 · pageNo=2 를
@@ -255,6 +239,29 @@ def _age_label(ts: int) -> str:
 
 def _clean_id(raw: str) -> str:
     return re.sub(r"\D", "", str(raw or ""))[:20]
+
+
+# 네이버 플레이스 URL(place/{id}, m.place.naver.com/.../{id}, map.naver.com/p/entry/place/{id} 등)이나
+# 숫자 ID에서 플레이스 ID만 뽑아낸다.
+_PLACE_URL_PATTERNS = (
+    re.compile(r"/(?:place|restaurant|cafe|hairshop|beauty|nail|hospital|accommodation|store|spot|attraction|school|gym)/[^\d]{0,8}(\d{5,20})"),
+    re.compile(r"(?:^|[/?#&=])(\d{7,20})(?:[/?#&]|$)"),
+    re.compile(r"(\d{7,20})"),
+)
+
+
+def _extract_place_id(raw: str) -> str:
+    """URL 또는 숫자 ID 입력에서 플레이스 ID(숫자)를 추출한다. 못 찾으면 빈 문자열."""
+    s = str(raw or "").strip()
+    if not s:
+        return ""
+    if re.fullmatch(r"[\d\s-]+", s):
+        return _clean_id(s)
+    for pat in _PLACE_URL_PATTERNS:
+        m = pat.search(s)
+        if m:
+            return _clean_id(m.group(1))
+    return ""
 
 
 def _clean_keyword(raw: str) -> str:
@@ -487,7 +494,7 @@ def _parse_place_html(html_text: str, pid: str) -> dict:
             return o if isinstance(o, dict) else None
         return None
 
-    # 메뉴
+    # 메뉴 — 미용(beautyMenus)과 일반 음식점·카페 등(placeMenus)을 모두 지원
     menus: list[dict] = []
     for grp in pd.get("beautyMenus") or []:
         gname = grp.get("name") or ""
@@ -502,6 +509,30 @@ def _parse_place_html(html_text: str, pid: str) -> dict:
                         "recommend": bool(m.get("recommend")),
                     }
                 )
+    def _menu_price(m: dict) -> str:
+        pr = m.get("price")
+        if isinstance(pr, dict):
+            return str(pr.get("displayText") or "")
+        return str(pr or "")
+
+    if not menus:
+        place_menus = pd.get("placeMenus") or {}
+        for it in (place_menus.get("items") if isinstance(place_menus, dict) else None) or []:
+            m = ref_name(it) or (it if isinstance(it, dict) and it.get("name") else {})
+            if not m:
+                continue
+            menus.append(
+                {
+                    "group": m.get("group") or "",
+                    "name": m.get("name") or "",
+                    "price": _menu_price(m),
+                    "recommend": bool(m.get("recommend")),
+                }
+            )
+    else:
+        for m in menus:
+            if not isinstance(m.get("price"), str):
+                m["price"] = str(m.get("price") or "")
 
     # 방문자 리뷰 통계 · 키워드 투표
     voted_keywords: list[dict] = []
@@ -549,6 +580,21 @@ def _parse_place_html(html_text: str, pid: str) -> dict:
         o = ref_name(f)
         if o and o.get("name"):
             facilities.append(str(o.get("name")))
+
+    # 주차 · 테마 · 사진 수 (업종 공통)
+    parking_info = info_tab.get("parkingInfo") or {}
+    nearby_parking = info_tab.get("nearbyParking") or {}
+    pet_info = info_tab.get("pet") or {}
+    basic_parking = parking_info.get("basicParking") if isinstance(parking_info, dict) else None
+    themes = [str(t) for t in (pd.get("themes") or []) if t]
+    top_photos = pd.get("topPhotos") or {}
+    try:
+        photo_total = int(top_photos.get("total") or 0) if isinstance(top_photos, dict) else 0
+    except (TypeError, ValueError):
+        photo_total = 0
+    review_photo_total = pd.get("visitorReviewMediasTotal")
+    if not isinstance(review_photo_total, (int, float)):
+        review_photo_total = None
 
     # 영업시간 요약
     hours_rows: list[dict] = []
@@ -640,6 +686,14 @@ def _parse_place_html(html_text: str, pid: str) -> dict:
         "facilities": facilities,
         "conveniences": list(base.get("conveniences") or []),
         "paymentInfo": list(base.get("paymentInfo") or []),
+        "themes": themes,
+        "parkingText": (parking_info.get("description") or "") if isinstance(parking_info, dict) else "",
+        "parkingFree": bool(isinstance(basic_parking, dict) and basic_parking.get("isFree")),
+        "hasBasicParking": isinstance(basic_parking, dict),
+        "nearbyParking": bool(isinstance(nearby_parking, dict) and (nearby_parking.get("isAvailable") or nearby_parking.get("placeIds"))),
+        "petAllowed": bool(isinstance(pet_info, dict) and pet_info.get("isAllowed")),
+        "photoTotal": photo_total,
+        "reviewPhotoTotal": int(review_photo_total) if review_photo_total is not None else None,
         "blogSamples": blog_samples,
         "placeUrl": f"https://pcmap.place.naver.com/place/{pid}/home",
         "reviewUrl": f"https://pcmap.place.naver.com/place/{pid}/review",
@@ -793,7 +847,7 @@ def fetch_feeds(pid: str, force: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 
 
-def _parse_rank_payload(payload: dict, keyword: str) -> dict:
+def _parse_rank_payload(payload: dict, keyword: str, place_id: str = OUR_PLACE_ID) -> dict:
     items = payload.get("items") or []
     total = payload.get("totalCount")
     page_info = payload.get("pageInfo") or {}
@@ -803,7 +857,7 @@ def _parse_rank_payload(payload: dict, keyword: str) -> dict:
         if not isinstance(it, dict):
             continue
         pid = str(it.get("id") or "")
-        is_us = pid == OUR_PLACE_ID
+        is_us = pid == place_id
         if is_us and our_rank is None:
             our_rank = i + 1
         if i < 12:
@@ -847,7 +901,7 @@ def _parse_rank_payload(payload: dict, keyword: str) -> dict:
         )
     return {
         "keyword": keyword,
-        "placeId": OUR_PLACE_ID,
+        "placeId": place_id,
         "found": our_rank is not None,
         "rank": our_rank,
         "rankLabel": rank_label,
@@ -864,11 +918,12 @@ def _parse_rank_payload(payload: dict, keyword: str) -> dict:
     }
 
 
-def fetch_rank(keyword: str, force: bool = False) -> dict:
+def fetch_rank(keyword: str, place_id: str = OUR_PLACE_ID, force: bool = False) -> dict:
     kw = _clean_keyword(keyword)
     if not kw:
         raise ValueError("키워드를 입력해 주세요.")
-    key = f"rank:{kw}"
+    pid = _clean_id(place_id) or OUR_PLACE_ID
+    key = f"rank:{pid}:{kw}"
     if not force:
         c = _cache_get(key, RANK_TTL)
         if c:
@@ -896,7 +951,78 @@ def fetch_rank(keyword: str, force: bool = False) -> dict:
             )
         else:
             raise NaverParseError("검색 결과 구조를 해석하지 못했어요.")
-    data = _parse_rank_payload(payload, kw)
+    data = _parse_rank_payload(payload, kw, pid)
+    envelope = {"ok": True, "fetched_at": _iso(), "_ts": int(time.time()), "data": data}
+    _cache_set(key, envelope)
+    envelope["cached"] = False
+    envelope["age_s"] = 0
+    envelope["age_label"] = "방금 전"
+    return envelope
+
+
+# ---------------------------------------------------------------------------
+# 매장명 검색 (m.map.naver.com 모바일 지도 검색 결과 목록)
+# ---------------------------------------------------------------------------
+
+
+def search_places(query: str, force: bool = False) -> dict:
+    q = _clean_keyword(query)
+    if not q:
+        raise ValueError("검색어를 입력해 주세요.")
+    key = f"search:{q.lower()}"
+    if not force:
+        c = _cache_get(key, 600)
+        if c:
+            envelope = dict(c)
+            envelope["cached"] = True
+            envelope["age_s"] = int(time.time()) - int(envelope.get("_ts") or time.time())
+            envelope["age_label"] = _age_label(int(envelope.get("_ts") or time.time()))
+            return envelope
+
+    url = (
+        "https://m.map.naver.com/search2/search.naver?query="
+        + urllib.parse.quote(q)
+        + "&sm=hty&style=v5"
+    )
+    html_text = _naver_get(url, ua=UA_MOBILE, referer="https://m.map.naver.com/")
+    payload = _find_search_payload(html_text)
+    if payload is None:
+        compact = html_text.replace(" ", "")
+        if "totalCount" in compact and '"items":[]' in compact:
+            payload = {"items": [], "totalCount": 0}
+        elif "ncaptcha" in html_text and '"items"' not in compact:
+            raise NaverBlocked("captcha", "네이버가 자동 조회 확인을 요구했어요. 잠시 뒤 다시 시도해 주세요.")
+        else:
+            raise NaverParseError("검색 결과 구조를 해석하지 못했어요.")
+
+    items: list[dict] = []
+    for it in (payload.get("items") or [])[:15]:
+        if not isinstance(it, dict):
+            continue
+        pid = str(it.get("id") or "")
+        if not pid:
+            continue
+        items.append(
+            {
+                "id": pid,
+                "name": it.get("name") or "",
+                "category": it.get("category") or "",
+                "roadAddress": it.get("roadAddress") or it.get("address") or "",
+                "address": it.get("address") or "",
+                "tel": it.get("tel") or it.get("virtualTel") or "",
+                "coupon": bool(it.get("couponUrl")),
+                "reservation": bool(it.get("reservationUrl")),
+                "hasMenu": bool(it.get("hasMenuInfo")),
+                "isDefault": pid == OUR_PLACE_ID,
+            }
+        )
+    total = payload.get("totalCount")
+    data = {
+        "query": q,
+        "totalCount": int(total) if isinstance(total, (int, float)) else None,
+        "items": items,
+        "scope": f"네이버 지도 모바일 검색 상위 {len(items)}곳",
+    }
     envelope = {"ok": True, "fetched_at": _iso(), "_ts": int(time.time()), "data": data}
     _cache_set(key, envelope)
     envelope["cached"] = False
@@ -939,23 +1065,55 @@ def api_health():
 def api_config():
     return jsonify(
         ok=True,
-        placeId=OUR_PLACE_ID,
-        placeName=OUR_PLACE_NAME,
-        keywords=DEFAULT_KEYWORDS,
-        goalKeywords=GOAL_KEYWORDS,
+        defaultPlaceId=OUR_PLACE_ID,
+        defaultPlaceName=OUR_PLACE_NAME,
         scanLimit=SCAN_LIMIT,
         scanLimitNote=SCAN_LIMIT_NOTE,
-        placeUrl=f"https://pcmap.place.naver.com/place/{OUR_PLACE_ID}/home",
-        naverMapUrl=f"https://m.map.naver.com/search2/search.naver?query={urllib.parse.quote('그린네일 금천점')}&sm=hty&style=v5",
+        defaultPlaceUrl=f"https://pcmap.place.naver.com/place/{OUR_PLACE_ID}/home",
+        naverMapUrl=f"https://m.map.naver.com/search2/search.naver?query={urllib.parse.quote(OUR_PLACE_NAME)}&sm=hty&style=v5",
         time=_iso(),
     )
+
+
+@app.get("/api/search")
+def api_search():
+    if _rate_limited("search", 20):
+        return _rate_response()
+    q = request.args.get("q", "")
+    force = request.args.get("force") == "1"
+    try:
+        env = search_places(q, force)
+        return jsonify(env)
+    except NaverBlocked as exc:
+        return _blocked_response(exc)
+    except NaverParseError as exc:
+        return jsonify(ok=False, blocked=False, code="parse", error=str(exc), checked_at=_iso()), 502
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+
+
+def _place_id_from_request() -> tuple[str, str | None]:
+    """요청의 url / id 파라미터에서 플레이스 ID를 뽑는다. (pid, error_message)"""
+    raw_url = request.args.get("url")
+    if raw_url is not None and str(raw_url).strip():
+        pid = _extract_place_id(raw_url)
+        if not pid:
+            return "", "URL에서 네이버 플레이스 ID를 찾지 못했어요. place/숫자 형태의 주소나 숫자 ID를 입력해 주세요."
+        return pid, None
+    raw_id = request.args.get("id")
+    if raw_id is not None and str(raw_id).strip():
+        pid = _extract_place_id(raw_id)
+        return (pid or ""), (None if pid else "플레이스 ID를 확인할 수 없어요.")
+    return OUR_PLACE_ID, None
 
 
 @app.get("/api/place")
 def api_place():
     if _rate_limited("place", 40):
         return _rate_response()
-    pid = _clean_id(request.args.get("id") or OUR_PLACE_ID) or OUR_PLACE_ID
+    pid, err = _place_id_from_request()
+    if err:
+        return jsonify(ok=False, error=err), 400
     force = request.args.get("force") == "1"
     try:
         env = fetch_place(pid, force)
@@ -974,7 +1132,9 @@ def api_place():
 def api_feeds():
     if _rate_limited("feeds", 30):
         return _rate_response()
-    pid = _clean_id(request.args.get("id") or OUR_PLACE_ID) or OUR_PLACE_ID
+    pid, err = _place_id_from_request()
+    if err:
+        return jsonify(ok=False, error=err), 400
     force = request.args.get("force") == "1"
     try:
         env = fetch_feeds(pid, force)
@@ -994,15 +1154,18 @@ def api_rank():
     if _rate_limited("rank", 40):
         return _rate_response()
     kw = request.args.get("keyword", "")
+    pid, err = _place_id_from_request()
+    if err:
+        return jsonify(ok=False, error=err), 400
     force = request.args.get("force") == "1"
     try:
-        env = fetch_rank(kw, force)
+        env = fetch_rank(kw, pid, force)
         return jsonify(env)
     except NaverBlocked as exc:
         # 차단 시 이전 기록이 있으면 참고용으로 함께 돌려준다(현재 순위로 쓰지 말 것!)
         prev = None
         try:
-            peek = _cache_peek(f"rank:{_clean_keyword(kw)}")
+            peek = _cache_peek(f"rank:{pid}:{_clean_keyword(kw)}")
             if peek:
                 prev = {
                     "fetched_at": peek["value"].get("fetched_at"),
