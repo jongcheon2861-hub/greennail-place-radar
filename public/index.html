@@ -3,33 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>그린네일 플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</title>
-<meta name="description" content="그린네일 금천점(네이버 플레이스 1918544219)의 키워드별 지도 검색 순위, 경쟁 샵 비교, 플레이스 SEO 정밀진단, 실행 도우미, 광고 성과·최적화까지 한 화면에서 점검하는 무료 진단 도구입니다.">
-<meta name="keywords" content="그린네일 금천점, 네이버 플레이스 순위, 독산동 네일, 금천구 젤네일, 플레이스 SEO, 플레이스 광고, 최적화">
+<title>플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</title>
+<meta name="description" content="네이버 플레이스 레이더 — 매장명 검색·플레이스 URL/ID로 모든 업종·모든 매장의 키워드별 지도 검색 순위, 경쟁 비교, 플레이스 SEO 진단, 스마트플레이스 입력 항목 7종 완성 문구, 광고 성과·최적화까지 한 화면에서 점검하는 무료 진단 도구입니다. 기본 매장: 그린네일 금천점(1918544219).">
+<meta name="keywords" content="네이버 플레이스 순위, 플레이스 레이더, 플레이스 SEO, 스마트플레이스 완성 문구, 플레이스 광고, 최적화, 그린네일 금천점">
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#0F766E">
 <link rel="canonical" href="https://greennail-place-radar.vercel.app/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="그린네일 플레이스 레이더">
+<meta property="og:site_name" content="플레이스 레이더">
 <meta property="og:locale" content="ko_KR">
-<meta property="og:title" content="그린네일 플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단">
-<meta property="og:description" content="키워드별 지도 검색 순위, 경쟁 샵 비교, 플레이스 SEO 정밀진단, 실행 도우미, 광고 최적화를 한 화면에서.">
+<meta property="og:title" content="플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단">
+<meta property="og:description" content="키워드별 지도 검색 순위, 경쟁 매장 비교, 플레이스 SEO 정밀진단, 실행 도우미, 광고 최적화를 한 화면에서.">
 <meta property="og:url" content="https://greennail-place-radar.vercel.app/">
 <meta property="og:image" content="https://greennail-place-radar.vercel.app/og-cover.svg">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="그린네일 플레이스 레이더">
-<meta name="twitter:description" content="네이버 플레이스 순위 · 경쟁 샵 비교 · SEO 진단 · 광고 최적화">
+<meta name="twitter:title" content="플레이스 레이더">
+<meta name="twitter:description" content="네이버 플레이스 순위 · 경쟁 매장 비교 · SEO 진단 · 광고 최적화">
 <meta name="twitter:image" content="https://greennail-place-radar.vercel.app/og-cover.svg">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "WebApplication",
-  "name": "그린네일 플레이스 레이더",
+  "name": "플레이스 레이더",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Web",
   "inLanguage": "ko",
-  "description": "네이버 플레이스의 키워드별 지도 검색 순위, 경쟁 샵 비교, SEO 진단, 광고 최적화를 점검하는 비공식 참고용 도구",
+  "description": "네이버 플레이스의 키워드별 지도 검색 순위, 경쟁 매장 비교, SEO 진단, 광고 최적화를 점검하는 비공식 참고용 도구",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" }
 }
 </script>
@@ -328,6 +328,12 @@ table.data td.num, table.data th.num { text-align: right; }
 .toast { position: fixed; left: 50%; bottom: calc(22px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px); background: #0B3B37; color: #fff; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; opacity: 0; pointer-events: none; transition: opacity 180ms ease-out, transform 180ms ease-out; z-index: 50; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
+/* 매장 전환 결과 */
+.store-result { width: 100%; text-align: left; display: flex; flex-direction: column; align-items: stretch; gap: 3px; background: var(--fill); border-radius: 12px; padding: 11px 13px; min-height: 44px; font-weight: 600; }
+.store-result:hover { background: var(--key-soft); }
+.store-result .sr-name { font-size: 14px; font-weight: 800; }
+.store-result .sr-meta { font-size: 12px; color: var(--quiet); font-weight: 500; }
+
 /* Empty */
 .empty { background: var(--fill); border-radius: 14px; padding: 18px; text-align: center; font-size: 13px; color: var(--quiet); line-height: 1.6; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
@@ -337,17 +343,39 @@ table.data td.num, table.data th.num { text-align: right; }
 <body>
 <div class="wrap">
   <header class="site-head">
-    <a class="brand" href="/" aria-label="그린네일 플레이스 레이더 홈">
+    <a class="brand" href="/" aria-label="플레이스 레이더 홈">
       <span class="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18.5 15.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8z"/><path d="M5 16l.6 1.4L7 18l-1.4.6L5 20l-.6-1.4L3 18l1.4-.6z"/></svg>
       </span>
       <span>
-        <h1>그린네일 플레이스 레이더</h1>
-        <p class="brand-sub">독산동 · 금천구 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단</p>
+        <h1>플레이스 레이더</h1>
+        <p class="brand-sub">전 업종 네이버 플레이스 순위 · 경쟁 · SEO · 7개 완성 문구 · 광고 진단</p>
       </span>
     </a>
-    <span class="head-pill">그린네일 금천점 전용</span>
+    <span class="head-pill">기본 매장: 그린네일 금천점</span>
   </header>
+
+  <!-- ===== 매장 전환: 매장명 검색 · URL/ID 입력 ===== -->
+  <section class="card store-switch" id="storeSwitch" aria-label="매장 전환">
+    <div class="card-head">
+      <h2 class="card-title">매장 전환 — 모든 업종 · 모든 업체</h2>
+      <span class="badge b-key" id="currentStoreBadge">기본 매장: 그린네일 금천점</span>
+    </div>
+    <p class="card-note">매장명으로 <b>검색</b>하거나 네이버 플레이스 <b>URL · ID</b>를 입력하면 다른 업종·다른 매장도 같은 기준(순위 · 경쟁 비교 · SEO 진단 · 스마트플레이스 7개 완성 문구)으로 점검합니다. 키워드·히스토리·광고 기록은 <b>매장(place_id)별로 분리 저장</b>됩니다.</p>
+    <form class="kw-input-row" id="storeSearchForm" autocomplete="off">
+      <label class="sr-only" for="storeSearchInput">매장명 검색</label>
+      <input id="storeSearchInput" type="text" placeholder="매장명 검색 (예: 그린네일 금천점, 독산동 미용실, 독산동 맛집)" maxlength="40">
+      <button type="submit" class="btn-key">매장 검색</button>
+    </form>
+    <div class="row-list" id="storeSearchResults" aria-live="polite"></div>
+    <form class="kw-input-row" id="placeRefForm" autocomplete="off">
+      <label class="sr-only" for="placeRefInput">네이버 플레이스 URL 또는 ID</label>
+      <input id="placeRefInput" type="text" placeholder="네이버 플레이스 URL 또는 숫자 ID (예: https://m.place.naver.com/place/1918544219/home)" maxlength="300">
+      <button type="submit" class="btn-line">URL·ID로 불러오기</button>
+      <button type="button" class="btn-line" id="resetDefaultPlaceBtn">기본값(그린네일 금천점)으로</button>
+    </form>
+    <p class="tiny" id="storeSwitchMsg" role="status"></p>
+  </section>
 
   <!-- ===== 매장 요약 (히어로) ===== -->
   <section class="hero" id="hero" aria-live="polite">
@@ -411,7 +439,7 @@ table.data td.num, table.data th.num { text-align: right; }
         <h2 class="card-title">핵심 키워드 순위 점검</h2>
         <span class="badge b-idle" id="rankStatusBadge">점검 전</span>
       </div>
-      <p class="card-note">기본 <b>핵심 추적 키워드 4개</b>에 <b>직접 추가한 키워드</b>까지, 네이버 지도 모바일 검색 결과의 <b>1페이지 상위 75곳</b> 안에서 그린네일 금천점의 노출 순서를 찾습니다. 한 번에 하나씩 <b>안전한 간격(약 1.5초)</b>으로 조회합니다.</p>
+      <p class="card-note">이 매장의 <b>핵심 추적 키워드 4개</b>(주소·업종·대표 키워드에서 자동 생성)에 <b>직접 추가한 키워드</b>까지, 네이버 지도 모바일 검색 결과의 <b>1페이지 상위 75곳</b> 안에서 노출 순서를 찾습니다. 한 번에 하나씩 <b>안전한 간격(약 1.5초)</b>으로 조회합니다.</p>
 
       <div class="chip-row" id="kwChips" aria-label="점검 키워드 목록"></div>
       <div class="goal-group">
@@ -420,7 +448,7 @@ table.data td.num, table.data th.num { text-align: right; }
       </div>
       <form class="kw-input-row" id="kwForm" autocomplete="off">
         <label class="sr-only" for="kwInput">추가할 키워드</label>
-        <input id="kwInput" type="text" placeholder="추가 키워드 입력 (예: 독산동 속눈썹펌)" maxlength="40">
+        <input id="kwInput" type="text" placeholder="추가 키워드 입력 (지역+서비스 조합)" maxlength="40">
         <button type="submit" class="btn-line">+ 키워드 추가</button>
       </form>
 
@@ -450,7 +478,7 @@ table.data td.num, table.data th.num { text-align: right; }
         </table>
       </div>
       <p class="card-note tiny">※ 순위는 <b>네이버 지도 모바일 웹(m.map.naver.com)</b>의 공개 검색 결과 순서를 기준으로 한 참고용 값입니다. 로그인·위치·개인화·광고 노출에 따라 실제 화면과 다를 수 있습니다.<br>
-      ※ 모바일 지도 검색은 <b>1페이지에 상위 75곳까지만</b> 공개됩니다. 다음 페이지를 요청해도 같은 1페이지가 돌아와(2026-12-24 실측: page=2·start=76·pageNo=2 모두 동일) <b>75곳 밖 순위는 확인할 수 없어요</b>. 그래서 기본 점검은 1페이지 안에 노출이 확인된 <b>지역+시술 조합 4개</b>만 두고, 넓은 키워드는 ‘목표 키워드’로 분리했습니다.<br>
+      ※ 모바일 지도 검색은 <b>1페이지에 상위 75곳까지만</b> 공개됩니다. 다음 페이지를 요청해도 같은 1페이지가 돌아와(2026-12-24 실측: page=2·start=76·pageNo=2 모두 동일) <b>75곳 밖 순위는 확인할 수 없어요</b>. 그래서 기본 점검은 매장의 주소·업종에서 만든 <b>지역+서비스 조합 4개</b>만 두고, 넓은 키워드는 ‘목표 키워드’로 분리했습니다.<br>
       ※ 검색 결과 전체(75곳 이하)를 다 확인했는데 없으면 <b>‘전체 N곳에 없음’</b>, 전체가 75곳보다 많은데 1페이지에 없으면 <b>‘상위 75곳 밖’</b>으로 표시합니다. 조회가 제한되면 <b>조회 제한/실패</b>로 표시하며 이전 순위로 채우지 않습니다.</p>
     </div>
 
@@ -473,26 +501,26 @@ table.data td.num, table.data th.num { text-align: right; }
     <div class="card">
       <h2 class="card-title">빠른 이동</h2>
       <div class="link-grid">
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">그린네일 금천점 네이버 플레이스 열기<span>PC 플레이스 홈</span></a>
-        <a class="quick-link" href="https://m.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">모바일 플레이스 열기<span>m.place.naver.com</span></a>
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/review" target="_blank" rel="noopener">방문자 리뷰 보기<span>리뷰 답글 관리</span></a>
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/feed" target="_blank" rel="noopener">소식 · 쿠폰 보기<span>feed 탭</span></a>
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/photo" target="_blank" rel="noopener">사진 · 스타일 보기<span>사진 · 시술사진</span></a>
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/price" target="_blank" rel="noopener">메뉴 · 가격표 보기<span>가격 탭</span></a>
-        <a class="quick-link" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약 페이지<span>예약 링크</span></a>
-        <a class="quick-link" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">스마트플레이스 관리<span>사장님 센터</span></a>
+        <a class="quick-link" id="qlPlacePc" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">네이버 플레이스 열기<span>PC 플레이스 홈</span></a>
+        <a class="quick-link" id="qlPlaceMobile" href="https://m.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">모바일 플레이스 열기<span>m.place.naver.com</span></a>
+        <a class="quick-link" id="qlReview" href="https://pcmap.place.naver.com/place/1918544219/review" target="_blank" rel="noopener">방문자 리뷰 보기<span>리뷰 답글 관리</span></a>
+        <a class="quick-link" id="qlFeed" href="https://pcmap.place.naver.com/place/1918544219/feed" target="_blank" rel="noopener">소식 · 쿠폰 보기<span>feed 탭</span></a>
+        <a class="quick-link" id="qlPhoto" href="https://pcmap.place.naver.com/place/1918544219/photo" target="_blank" rel="noopener">사진 보기<span>사진 · 스타일</span></a>
+        <a class="quick-link" id="qlPrice" href="https://pcmap.place.naver.com/place/1918544219/price" target="_blank" rel="noopener">메뉴 · 가격표 보기<span>가격 탭</span></a>
+        <a class="quick-link" id="qlBooking" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약 페이지<span>예약 링크</span></a>
+        <a class="quick-link" id="qlSmartplace" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">스마트플레이스 관리<span>사장님 센터</span></a>
       </div>
     </div>
   </section>
 
   <!-- ===== TAB 2: 경쟁 비교 ===== -->
-  <section id="tab-compete" class="tab-pane hidden" role="tabpanel" aria-label="경쟁 샵 비교">
+  <section id="tab-compete" class="tab-pane hidden" role="tabpanel" aria-label="경쟁 매장 비교">
     <div class="card">
       <div class="card-head">
-        <h2 class="card-title">상위 5개 경쟁 샵 비교</h2>
+        <h2 class="card-title">상위 5개 경쟁 매장 비교</h2>
         <span class="badge b-idle" id="competeStatus">대기</span>
       </div>
-      <p class="card-note">순위 점검에서 찾은 <b>같은 키워드 상위 5곳</b>의 방문자 리뷰 · 블로그 리뷰 · 평점 · 대표 키워드 · 소식/쿠폰 현황을 나란히 비교합니다. 경쟁 샵 상세 정보는 한 곳씩 약 1.5초 간격으로 불러오며, 막히면 <b>조회 제한</b>으로 표시합니다.</p>
+      <p class="card-note">순위 점검에서 찾은 <b>같은 키워드 상위 5곳</b>의 방문자 리뷰 · 블로그 리뷰 · 평점 · 대표 키워드 · 소식/쿠폰 현황을 나란히 비교합니다. 경쟁 매장 상세 정보는 한 곳씩 약 1.5초 간격으로 불러오며, 막히면 <b>조회 제한</b>으로 표시합니다.</p>
       <div class="kw-input-row">
         <div class="field" style="flex:1;min-width:180px">
           <label for="competeKwSelect">비교할 키워드</label>
@@ -515,12 +543,12 @@ table.data td.num, table.data th.num { text-align: right; }
         <h2 class="card-title">상위 5곳 대비 숫자 격차</h2>
         <span class="badge b-idle">비교 후 자동 계산</span>
       </div>
-      <p class="card-note">불러온 경쟁 샵들의 평균과 비교해 <b>방문자 리뷰 · 블로그 리뷰 · 평점 · 스타일 사진 · 메뉴</b>의 부족분을 <b>+N 필요</b>처럼 숫자로 보여 드리고, <b>소식 · 쿠폰 · 예약</b> 연결 여부를 함께 표시합니다.</p>
+      <p class="card-note">불러온 경쟁 매장들의 평균과 비교해 <b>방문자 리뷰 · 블로그 리뷰 · 평점 · 사진 · 메뉴</b>의 부족분을 <b>+N 필요</b>처럼 숫자로 보여 드리고, <b>소식 · 쿠폰 · 예약</b> 연결 여부를 함께 표시합니다.</p>
       <div id="competeGaps"><div class="empty">‘상위 5곳 비교 불러오기’를 누르면 격차가 표시됩니다.</div></div>
     </div>
     <div class="card" id="competeCardsCard">
-      <h2 class="card-title">경쟁 샵 카드</h2>
-      <div class="row-list" id="competeCards"><div class="empty">비교를 불러오면 경쟁 샵별 카드가 표시됩니다.</div></div>
+      <h2 class="card-title">경쟁 매장 카드</h2>
+      <div class="row-list" id="competeCards"><div class="empty">비교를 불러오면 경쟁 매장별 카드가 표시됩니다.</div></div>
     </div>
   </section>
 
@@ -548,7 +576,7 @@ table.data td.num, table.data th.num { text-align: right; }
         <h2 class="card-title">스마트플레이스 완성 문구 — 바로 복사</h2>
         <span class="badge b-idle" id="seoCopyValidBadge">검증 전</span>
       </div>
-      <p class="card-note">실측 플레이스 정보(대표 키워드 · 이름 · 주소 · 영업시간 · 주차 · 역 안내)를 읽어 만든 <b>붙여넣기용 완성 문구</b>입니다. 스마트플레이스 <b>허용 문자</b>만 사용했는지 코드로 자동 검증했고, <b>예상 점수</b>는 이 화면의 SEO 100점 채점 로직으로 적용 전후를 다시 계산한 자체 추정값입니다. 플레이스 정보를 새로 불러오면 문구와 점수도 함께 갱신됩니다.</p>
+      <p class="card-note">실측 플레이스 정보(대표 키워드 · 이름 · 주소 · 영업시간 · 메뉴 · 주차 · 오시는 길 안내)를 읽어 만든 <b>붙여넣기용 완성 문구 7종</b>입니다. 실제 스마트플레이스 입력 항목 이름과 글자 수 제한에 1:1로 맞췄습니다 — <b>대표 키워드</b>(5개, 한 줄씩) · <b>홍보문구</b>(7~50자) · <b>상세설명</b>(20~2000자) · <b>더 자세히 소개하고 싶다면? 제목</b>(3~40자) · <b>더 자세히 소개하고 싶다면? 설명</b>(4~600자) · <b>찾아오는 길 설명이 필요하신가요?</b>(최대 400자) · <b>주차 위치 등 상세 안내</b>(최대 400자). 스마트플레이스 <b>허용 문자</b>만 사용했는지 코드로 자동 검증했고, <b>예상 점수</b>는 이 화면의 SEO 100점 채점 로직으로 적용 전후를 다시 계산한 자체 추정값입니다. 플레이스 정보를 새로 불러오면 문구와 점수도 함께 갱신됩니다.</p>
       <div class="notice-box info" id="seoCopySummary">플레이스 정보를 불러오면 실측값으로 완성 문구를 만듭니다.</div>
       <div class="col-gap" id="seoCopyList"><div class="empty">플레이스 정보를 불러오면 표시됩니다.</div></div>
       <p class="card-note tiny" id="seoCopyAudit"></p>
@@ -706,7 +734,7 @@ table.data td.num, table.data th.num { text-align: right; }
           </div>
           <div class="field">
             <label for="adsNote">메모 (선택)</label>
-            <input type="text" id="adsNote" maxlength="60" placeholder="예: 독산동 네일 입찰가 인상 후">
+            <input type="text" id="adsNote" maxlength="60" placeholder="예: 입찰가 인상 후">
           </div>
         </div>
         <div class="hero-actions" style="margin-top:12px">
@@ -812,11 +840,11 @@ table.data td.num, table.data th.num { text-align: right; }
       <div class="row-list">
         <div class="row">
           <p class="row-title">① 키워드 순위</p>
-          <p class="row-sub">네이버 지도 모바일 웹(m.map.naver.com)에 키워드를 입력했을 때 나오는 공개 검색 결과 목록을 읽어, 그린네일 금천점(플레이스 ID 1918544219)의 위치를 찾습니다. 모바일 웹은 <b>한 번에 상위 75곳까지</b>만 보여 주고, 다음 페이지를 요청해도(page=2·start=76·pageNo=2 모두 실측 확인) 같은 1페이지가 돌아와 <b>75곳 밖 순위는 확인할 수 없습니다</b>. 그래서 기본 점검은 1페이지 안에 노출이 확인된 <b>지역+시술 조합 4개</b>만 두고, 거친 키워드는 ‘목표(롱테일) 키워드’로 분리해 눌러서 추적 목록에 추가하게 했습니다. 검색 결과 전체를 다 봤는데 없으면 ‘전체 N곳에 없음’, 전체가 75곳보다 많은데 1페이지에 없으면 ‘상위 75곳 밖’으로 표시합니다.</p>
+          <p class="row-sub">네이버 지도 모바일 웹(m.map.naver.com)에 키워드를 입력했을 때 나오는 공개 검색 결과 목록을 읽어, <b>현재 선택된 매장(기본값 그린네일 금천점)</b>의 위치를 찾습니다. 상단 ‘매장 전환’에서 매장명을 검색하거나 네이버 플레이스 URL·ID를 입력하면 다른 업종·다른 매장도 같은 기준으로 점검합니다. 모바일 웹은 <b>한 번에 상위 75곳까지</b>만 보여 주고, 다음 페이지를 요청해도(page=2·start=76·pageNo=2 모두 실측 확인) 같은 1페이지가 돌아와 <b>75곳 밖 순위는 확인할 수 없습니다</b>. 그래서 기본 점검은 조회된 매장의 주소(시·구·동·역)와 업종·메뉴·대표 키워드에서 자동으로 만든 <b>지역+서비스 조합 4개</b>만 두고, 다른 서비스 조합은 ‘목표(롱테일) 키워드’로 분리해 눌러서 추적 목록에 추가하게 했습니다. 검색 결과 전체를 다 봤는데 없으면 ‘전체 N곳에 없음’, 전체가 75곳보다 많은데 1페이지에 없으면 ‘상위 75곳 밖’으로 표시합니다.</p>
         </div>
         <div class="row">
           <p class="row-title">② 플레이스 지표와 SEO 진단</p>
-          <p class="row-sub">pcmap.place.naver.com 의 공개 플레이스 페이지에 담긴 방문자 리뷰 수·평점·블로그 리뷰 수·메뉴·사진·대표 키워드·소개글·오시는 길·쿠폰/소식 유무를 읽습니다. 소식의 최신 발행일은 플레이스 소식(feed) 탭에서 확인합니다. SEO 진단 100점은 <b>대표 키워드 5개 적합도 25 · 소개글·오시는 길 키워드 밀도 20 · 소식·쿠폰 최신성 20 · 메뉴·가격표·스타일 사진 20 · 리뷰 기반 15</b>로 계산하는 자체 추정치입니다. SEO 진단 탭의 ‘스마트플레이스 완성 문구’는 실측 플레이스 정보로 대표 키워드 교체안 · 소개글 · 오시는 길 · 홍보문구 · 상세 소개 제목/설명을 만들어 <b>글자수/제한 · 허용문자(한글·영문·한자·일본어·숫자·로마 숫자·공백/줄바꿈과 -_():&amp;![],.%+~@*^'/?²℃※&lt;&gt;) · 플레이스 ID 미포함</b>을 자동 검증하고 원클릭 복사할 수 있으며, 적용 전후 점수는 같은 채점 함수로 다시 계산해 보여 드립니다.</p>
+          <p class="row-sub">pcmap.place.naver.com 의 공개 플레이스 페이지에 담긴 방문자 리뷰 수·평점·블로그 리뷰 수·메뉴·사진·대표 키워드·소개글·오시는 길·쿠폰/소식 유무를 읽습니다. 소식의 최신 발행일은 플레이스 소식(feed) 탭에서 확인합니다. SEO 진단 100점은 <b>대표 키워드 5개 적합도 25 · 소개글·오시는 길 키워드 밀도 20 · 소식·쿠폰 최신성 20 · 메뉴·가격표·사진 20 · 리뷰 기반 15</b>로 계산하는 자체 추정치이며, 지역·업종·서비스 단어는 현재 매장의 실측 데이터에서 동적으로 뽑습니다. SEO 진단 탭의 ‘스마트플레이스 완성 문구’ 7종(대표 키워드 · 홍보문구 · 상세설명 · 더 자세히 소개하고 싶다면? 제목/설명 · 찾아오는 길 설명이 필요하신가요? · 주차 위치 등 상세 안내)을 만들어 <b>글자수/제한 · 허용문자(한글·영문·한자·일본어·숫자·로마 숫자·공백/줄바꿈과 -_():&amp;![],.%+~@*^'/?²℃※&lt;&gt;) · 플레이스 ID 미포함</b>을 자동 검증하고 원클릭 복사할 수 있으며, 적용 전후 점수는 같은 채점 함수로 다시 계산해 보여 드립니다.</p>
         </div>
         <div class="row">
           <p class="row-title">③ 안전한 조회 원칙</p>
@@ -828,26 +856,26 @@ table.data td.num, table.data th.num { text-align: right; }
         </div>
         <div class="row">
           <p class="row-title">⑤ 저장 위치</p>
-          <p class="row-sub">키워드 추가, 순위 히스토리, 리뷰 추이, 체크리스트, 광고 집행 기록은 모두 <b>이 브라우저의 localStorage</b>에만 저장됩니다. 다른 기기나 브라우저와 자동으로 동기화되지 않으며, 서버로 전송되지 않습니다.</p>
+          <p class="row-sub">키워드 추가, 순위 히스토리, 리뷰 추이, 체크리스트, 광고 집행 기록은 모두 <b>이 브라우저의 localStorage</b>에 <b>매장(place_id)별로 분리 저장</b>됩니다. 매장을 바꿔도 기록이 섞이지 않으며, 다른 기기나 브라우저와 자동으로 동기화되지 않고 서버로 전송되지도 않습니다.</p>
         </div>
       </div>
     </div>
     <div class="card">
       <h2 class="card-title">유용한 링크</h2>
       <div class="link-grid">
-        <a class="quick-link" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">그린네일 금천점 네이버 플레이스 열기<span>PC 플레이스</span></a>
-        <a class="quick-link" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">네이버 스마트플레이스<span>사장님 관리</span></a>
+        <a class="quick-link" id="glPlace" href="https://pcmap.place.naver.com/place/1918544219/home" target="_blank" rel="noopener">네이버 플레이스 열기<span>PC 플레이스</span></a>
+        <a class="quick-link" id="glSmartplace" href="https://new-m.smartplace.naver.com/place/1918544219/home" target="_blank" rel="noopener">네이버 스마트플레이스<span>사장님 관리</span></a>
         <a class="quick-link" href="https://searchad.naver.com/" target="_blank" rel="noopener">네이버 검색광고<span>광고시스템</span></a>
-        <a class="quick-link" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약<span>예약 페이지</span></a>
-        <a class="quick-link" href="https://www.instagram.com/green_nail2861" target="_blank" rel="noopener">그린네일 인스타그램<span>@green_nail2861</span></a>
-        <a class="quick-link" href="https://blog.naver.com/green-3315" target="_blank" rel="noopener">그린네일 네이버 블로그<span>green-3315</span></a>
+        <a class="quick-link" id="glBooking" href="https://m.booking.naver.com/booking/13/bizes/1373040" target="_blank" rel="noopener">네이버 예약<span>예약 페이지</span></a>
+        <a class="quick-link" data-default-only href="https://www.instagram.com/green_nail2861" target="_blank" rel="noopener">그린네일 인스타그램<span>기본 매장 · @green_nail2861</span></a>
+        <a class="quick-link" data-default-only href="https://blog.naver.com/green-3315" target="_blank" rel="noopener">그린네일 네이버 블로그<span>기본 매장 · green-3315</span></a>
         <a class="quick-link" href="about.html" target="_blank" rel="noopener">서비스 소개<span>about</span></a>
         <a class="quick-link" href="privacy.html" target="_blank" rel="noopener">개인정보처리방침<span>privacy</span></a>
       </div>
     </div>
     <div class="card">
       <h2 class="card-title">면책 안내</h2>
-      <p class="card-note">그린네일 플레이스 레이더는 네이버와 무관한 <b>비공식 참고용 진단 도구</b>입니다. 순위·점수·등급은 공개 페이지와 검색 결과를 바탕으로 한 참고용 추정치이며 네이버 공식 지표가 아닙니다. 네이버의 페이지 구조가 바뀌면 일부 항목이 조회 제한/실패로 표시될 수 있습니다.</p>
+      <p class="card-note">플레이스 레이더는 네이버와 무관한 <b>비공식 참고용 진단 도구</b>입니다. 순위·점수·등급은 공개 페이지와 검색 결과를 바탕으로 한 참고용 추정치이며 네이버 공식 지표가 아닙니다. 네이버의 페이지 구조가 바뀌면 일부 항목이 조회 제한/실패로 표시될 수 있습니다.</p>
       <p class="card-note tiny">문의 : <a href="mailto:jongcheon2861@gmail.com">jongcheon2861@gmail.com</a></p>
     </div>
   </section>
@@ -856,7 +884,7 @@ table.data td.num, table.data th.num { text-align: right; }
     <div class="foot-links">
       <a href="about.html">소개</a><a href="privacy.html">개인정보처리방침</a><a href="terms.html">이용약관</a>
     </div>
-    <span>그린네일 플레이스 레이더 · 네이버와 무관한 비공식 참고용 도구 · 공개 정보만 조회합니다.</span>
+    <span>플레이스 레이더 · 네이버와 무관한 비공식 참고용 도구 · 공개 정보만 조회합니다.</span>
   </footer>
 </div>
 

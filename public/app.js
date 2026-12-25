@@ -1,47 +1,17 @@
-/* 그린네일 플레이스 레이더 — app.js (프레임워크 없음, 바닐라 JS) */
+/* 플레이스 레이더 — app.js (프레임워크 없음, 바닐라 JS · 전 업종·전 업체 지원) */
 (() => {
   "use strict";
 
   // ---------------------------------------------------------------------------
-  // 기본 정보
+  // 기본 정보 — 기본 매장은 그린네일 금천점(1918544219). 다른 업체는 상단에서 전환한다.
   // ---------------------------------------------------------------------------
-  const STORE = {
+  const DEFAULT_STORE = {
     id: "1918544219",
     name: "그린네일 금천점",
     road: "서울 금천구 독산로74길 6 1층 (독산동 1020-3)",
     hours: "매일 10:00~21:00",
     tel: "0507-1354-2861",
-    placeUrl: "https://pcmap.place.naver.com/place/1918544219/home",
-    reviewUrl: "https://pcmap.place.naver.com/place/1918544219/review",
-    feedUrl: "https://pcmap.place.naver.com/place/1918544219/feed",
-    bookingUrl: "https://m.booking.naver.com/booking/13/bizes/1373040",
   };
-
-  // 핵심 추적 키워드 — 2026-12-24 실측에서 1페이지(상위 75곳) 안에 노출이 확인된 지역+시술 조합.
-  // 독산동 네일 9위 · 금천구 네일 19위 · 독산역 네일 35위 · 시흥동 네일 50위
-  // (띄어쓰기는 네이버가 같게 처리해 '독산동네일'도 9위로 같은 결과 — 실측 확인)
-  const DEFAULT_KEYWORDS = ["독산동 네일", "금천구 네일", "독산역 네일", "시흥동 네일"];
-
-  // 이전 버전의 기본 7개(상위 75곳 밖 4개 포함) — 쓰던 브라우저는 새 기본값으로 옮긴다.
-  const LEGACY_DEFAULT_KEYWORDS = [
-    "독산동 네일",
-    "독산동 젤네일",
-    "금천구 네일",
-    "금천구 젤네일",
-    "독산역 네일",
-    "가산 네일",
-    "금천구 웨딩네일",
-  ];
-
-  // 목표(롱테일) 키워드 — 기본 점검 목록에는 넣지 않고 별도 그룹으로 안내한다.
-  const GOAL_KEYWORDS = [
-    { kw: "독산동 젤네일", note: "시술 키워드 확장 1순위" },
-    { kw: "금천구 젤네일", note: "금천구 전체 검색 · 경쟁 넓음" },
-    { kw: "가산 네일", note: "인접 업무지구 · 경쟁 넓음" },
-    { kw: "금천구 웨딩네일", note: "웨딩 시즌 롱테일" },
-    { kw: "독산역 젤네일", note: "역세권+시술 조합" },
-    { kw: "독산동 속눈썹펌", note: "속눈썹 연장 운영과 연결" },
-  ];
 
   // 네이버 지도 모바일 검색은 1페이지 상위 75곳까지만 공개 (2026-12-24 실측: page=2·start=76·pageNo=2 모두 같은 1페이지)
   const SCAN_LIMIT = 75;
@@ -58,6 +28,24 @@
     placeLast: "gnpr_place_last_v1",
     feedsLast: "gnpr_feeds_last_v1",
   };
+
+  // localStorage 키를 place_id별로 분리한다(매장 전환 시 히스토리·광고 기록이 섞이지 않게).
+  // 기본 매장(그린네일 금천점)은 이전 버전의 접두사 없는 키(gnpr_*_v1)도 함께 읽어 그대로 이어 쓴다.
+  function scopedKey(base) {
+    return `${base}:${state.placeId}`;
+  }
+  function storageGetScoped(base, fallback) {
+    const scoped = storageGet(scopedKey(base), undefined);
+    if (scoped !== undefined) return scoped;
+    if (state.placeId === DEFAULT_STORE.id) {
+      const legacy = storageGet(base, undefined);
+      if (legacy !== undefined) return legacy;
+    }
+    return fallback;
+  }
+  function storageSetScoped(base, value) {
+    return storageSet(scopedKey(base), value);
+  }
 
   // ---------------------------------------------------------------------------
   // 유틸
@@ -229,48 +217,47 @@
   // 상태
   // ---------------------------------------------------------------------------
   const state = {
+    placeId: DEFAULT_STORE.id,
     place: null,
     placeMeta: { loaded: false, error: null, fromLast: false, lastTs: null },
     feeds: null,
     feedsMeta: { loaded: false, error: null, fromLast: false, lastTs: null },
+    profile: null,
     keywords: [],
+    defaultKeywords: [],
+    goalKeywords: [],
     ranks: {}, // kw -> {status:'idle'|'loading'|'ok'|'error', data, error, checkedAt: ts, cached, age_label}
     checkingAll: false,
     compete: { kw: null, loading: false, competitors: {}, ranAt: null },
     diagnosis: null,
     seoCopyTexts: {},
+    helper: {},
+    search: { loading: false, items: [], query: "", error: null, total: null, searched: false },
   };
 
   // ---------------------------------------------------------------------------
-  // 키워드 · 히스토리
+  // 키워드 · 히스토리 (매장 place_id별로 분리 저장)
   // ---------------------------------------------------------------------------
-  function sameKeywordList(a, b) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
-    const sa = a.slice().sort();
-    const sb = b.slice().sort();
-    return sa.every((v, i) => v === sb[i]);
-  }
   function loadKeywords() {
-    const saved = storageGet(LS.keywords, null);
+    const saved = storageGetScoped(LS.keywords, null);
     const list = Array.isArray(saved) ? saved.filter((k) => typeof k === "string" && k.trim()) : null;
-    if (list && sameKeywordList(list, LEGACY_DEFAULT_KEYWORDS)) {
-      // 이전 기본 7개를 그대로 쓰던 브라우저만 새 핵심 기본값으로 옮긴다(직접 편집한 목록은 유지).
-      state.keywords = DEFAULT_KEYWORDS.slice();
-      saveKeywords();
-      return;
-    }
-    state.keywords = list && list.length ? list.slice(0, 20) : DEFAULT_KEYWORDS.slice();
+    state.keywords = list && list.length ? list.slice(0, 20) : state.defaultKeywords.slice();
   }
   function saveKeywords() {
-    storageSet(LS.keywords, state.keywords);
+    storageSetScoped(LS.keywords, state.keywords);
   }
   function isDefaultKeyword(k) {
-    return DEFAULT_KEYWORDS.includes(k);
+    return state.defaultKeywords.includes(k);
   }
   function renderGoalChips() {
     const box = $("goalChips");
     if (!box) return;
-    box.innerHTML = GOAL_KEYWORDS.map((g) => {
+    const goals = state.goalKeywords || [];
+    if (!goals.length) {
+      box.innerHTML = `<span class="tiny">플레이스 정보를 불러오면 이 매장의 지역·업종에 맞는 목표 키워드를 만듭니다.</span>`;
+      return;
+    }
+    box.innerHTML = goals.map((g) => {
       const added = state.keywords.includes(g.kw);
       return `<button type="button" class="goal-chip${added ? " added" : ""}" data-add-goal="${esc(g.kw)}" title="${esc(g.note)}" ${added ? "disabled" : ""}>${added ? "✓ " : "+ "}${esc(g.kw)}<span>${esc(g.note)}</span></button>`;
     }).join("");
@@ -321,16 +308,16 @@
     renderHistSelect();
     renderCompeteSelect();
     showToast(`‘${kw}’ 키워드를 추가했어요`);
-    const goal = GOAL_KEYWORDS.find((g) => g.kw === kw);
+    const goal = (state.goalKeywords || []).find((g) => g.kw === kw);
     if (goal) showToast(`목표 키워드 ‘${kw}’를 추적 목록에 추가했어요`);
   }
 
   function getHistory() {
-    const h = storageGet(LS.rankHistory, {});
+    const h = storageGetScoped(LS.rankHistory, {});
     return h && typeof h === "object" ? h : {};
   }
   function getLastRankMap() {
-    const h = storageGet(LS.lastRank, {});
+    const h = storageGetScoped(LS.lastRank, {});
     return h && typeof h === "object" ? h : {};
   }
   function pushHistory(kw, entry) {
@@ -339,11 +326,11 @@
     // 히스토리에는 가벼운 요약만 저장한다(용량 절약)
     arr.push({ ts: entry.ts, rank: entry.rank, found: !!entry.found, label: entry.label || "", total: entry.total != null ? entry.total : null, scanned: entry.scanned != null ? entry.scanned : null });
     h[kw] = arr.slice(-40);
-    storageSet(LS.rankHistory, h);
+    storageSetScoped(LS.rankHistory, h);
     if (entry.data) {
       const last = getLastRankMap();
       last[kw] = { ts: entry.ts, data: entry.data };
-      storageSet(LS.lastRank, last);
+      storageSetScoped(LS.lastRank, last);
     }
   }
   function historyFor(kw) {
@@ -352,7 +339,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 플레이스 · 소식 불러오기
+  // 플레이스 · 소식 불러오기 (현재 선택된 매장 state.placeId 기준)
   // ---------------------------------------------------------------------------
   function setDataBadge(text, cls) {
     const b = $("dataStatusBadge");
@@ -365,19 +352,19 @@
     setDataBadge("불러오는 중…", "");
     const btn = $("refreshPlaceBtn");
     if (btn) btn.disabled = true;
-    const j = await apiGet(`/api/place?id=${STORE.id}${force ? "&force=1" : ""}`);
+    const j = await apiGet(`/api/place?id=${state.placeId}${force ? "&force=1" : ""}`);
     if (btn) btn.disabled = false;
     if (j.ok) {
       state.place = j.data;
       state.placeMeta = { loaded: true, error: null, fromLast: false, lastTs: Date.now() };
-      storageSet(LS.placeLast, { ts: Date.now(), fetched_at: j.fetched_at, data: j.data });
+      storageSetScoped(LS.placeLast, { ts: Date.now(), fetched_at: j.fetched_at, data: j.data });
       setDataBadge(j.cached ? `캐시 기준 · ${j.age_label || "방금 전"}` : "실시간 조회 완료", "");
       $("heroError").classList.add("hidden");
       maybePushReviewSnapshot(j.data);
       renderAllFromPlace();
       return true;
     }
-    const last = storageGet(LS.placeLast, null);
+    const last = storageGetScoped(LS.placeLast, null);
     state.placeMeta = { loaded: !!last, error: j.error || "플레이스 정보를 불러오지 못했어요.", fromLast: true, lastTs: last ? last.ts : null };
     if (last && last.data) {
       state.place = last.data;
@@ -394,14 +381,14 @@
   }
 
   async function loadFeeds(force) {
-    const j = await apiGet(`/api/feeds?id=${STORE.id}${force ? "&force=1" : ""}`);
+    const j = await apiGet(`/api/feeds?id=${state.placeId}${force ? "&force=1" : ""}`);
     if (j.ok) {
       state.feeds = j.data;
       state.feedsMeta = { loaded: true, error: null, fromLast: false, lastTs: Date.now() };
-      storageSet(LS.feedsLast, { ts: Date.now(), fetched_at: j.fetched_at, data: j.data });
+      storageSetScoped(LS.feedsLast, { ts: Date.now(), fetched_at: j.fetched_at, data: j.data });
       return true;
     }
-    const last = storageGet(LS.feedsLast, null);
+    const last = storageGetScoped(LS.feedsLast, null);
     state.feedsMeta = { loaded: !!last, error: j.error || "소식 정보를 불러오지 못했어요.", fromLast: true, lastTs: last ? last.ts : null };
     if (last && last.data) state.feeds = last.data;
     return false;
@@ -448,14 +435,18 @@
       return;
     }
 
-    $("storeName").textContent = p.name || STORE.name;
+    $("storeName").textContent = p.name || DEFAULT_STORE.name;
     const metaParts = [];
-    metaParts.push(p.roadAddress || STORE.road);
+    metaParts.push(p.roadAddress || DEFAULT_STORE.road);
     if (p.hoursSummary) metaParts.push(p.hoursSummary);
-    else metaParts.push(STORE.hours);
     if (p.tel) metaParts.push(p.tel);
     $("storeMeta").textContent = metaParts.join(" · ");
-    $("placeBadge").textContent = `네이버 플레이스 ${p.id || STORE.id}`;
+    $("placeBadge").textContent = `네이버 플레이스 ${p.id || state.placeId}`;
+    const curBadge = $("currentStoreBadge");
+    if (curBadge) curBadge.textContent = `현재 매장: ${p.name || p.id || state.placeId}`;
+    try {
+      document.title = `${p.name || "플레이스"} · 플레이스 레이더 | 네이버 플레이스 순위 · 경쟁 · SEO · 광고 진단`;
+    } catch (e) {}
 
     const fromLast = meta.fromLast;
     const suffix = fromLast && meta.lastTs ? ` (이전 기록 ${fmtShort(meta.lastTs)})` : "";
@@ -502,9 +493,45 @@
       const a = $(id);
       if (a && href) a.href = href;
     };
-    setLink("openPlaceLink", p.placeUrl || STORE.placeUrl);
-    setLink("openReviewLink", p.reviewUrl || STORE.reviewUrl);
-    setLink("openFeedLink", p.feedUrl || STORE.feedUrl);
+    setLink("openPlaceLink", p.placeUrl);
+    setLink("openReviewLink", p.reviewUrl);
+    setLink("openFeedLink", p.feedUrl);
+    updateDynamicLinks(p);
+  }
+
+  // 현재 매장에 맞춰 빠른 이동 링크 · 예약 링크 · 기본 매장 전용 링크를 갱신한다.
+  function updateDynamicLinks(p) {
+    if (!p) return;
+    const pid = String(p.id || state.placeId);
+    const base = `https://pcmap.place.naver.com/place/${pid}`;
+    const map = {
+      qlPlacePc: `${base}/home`,
+      qlPlaceMobile: `https://m.place.naver.com/place/${pid}/home`,
+      qlReview: `${base}/review`,
+      qlFeed: `${base}/feed`,
+      qlPhoto: `${base}/photo`,
+      qlPrice: `${base}/price`,
+      qlSmartplace: `https://new-m.smartplace.naver.com/place/${pid}/home`,
+      glPlace: `${base}/home`,
+      glSmartplace: `https://new-m.smartplace.naver.com/place/${pid}/home`,
+    };
+    Object.keys(map).forEach((id) => {
+      const a = $(id);
+      if (a) a.href = map[id];
+    });
+    ["qlBooking", "glBooking"].forEach((id) => {
+      const a = $(id);
+      if (!a) return;
+      if (p.bookingUrl) {
+        a.href = p.bookingUrl;
+        a.classList.remove("hidden");
+      } else {
+        a.classList.add("hidden");
+      }
+    });
+    document.querySelectorAll("[data-default-only]").forEach((el) => {
+      el.classList.toggle("hidden", pid !== DEFAULT_STORE.id);
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -634,7 +661,7 @@
   async function checkKeyword(kw, force) {
     state.ranks[kw] = { status: "loading", checkedAt: Date.now() };
     renderRankTable();
-    const j = await apiGet(`/api/rank?keyword=${encodeURIComponent(kw)}${force ? "&force=1" : ""}`);
+    const j = await apiGet(`/api/rank?keyword=${encodeURIComponent(kw)}&id=${state.placeId}${force ? "&force=1" : ""}`);
     if (j.ok && j.data) {
       const d = j.data;
       const ts = Date.now();
@@ -822,6 +849,17 @@
     return formatter ? formatter(v) : esc(String(v));
   }
 
+  // 사진 지표 — 네일처럼 스타일 사진 총수(stylesTotal)가 있으면 그 값을, 없으면 사진 총수(photoTotal)를 비교한다.
+  function photoMetric(place) {
+    if (!place) return 0;
+    const st = Number(place.stylesTotal || 0);
+    if (st > 0) return st;
+    return Number(place.photoTotal || 0);
+  }
+  function photoMetricLabel(place) {
+    return place && Number(place.stylesTotal || 0) > 0 ? "시술 스타일 사진" : "사진 수";
+  }
+
   function renderCompeteTable() {
     const head = $("competeHead");
     const body = $("competeBody");
@@ -865,9 +903,10 @@
       return { rank: c.rank, id: c.id, name: c.name, rec };
     });
 
+    const usName = (us && us.name) || DEFAULT_STORE.name;
     const th = `<tr>
       <th style="position:sticky;left:0;background:var(--card);z-index:1">항목</th>
-      <th style="background:var(--key-soft)">그린네일 금천점</th>
+      <th style="background:var(--key-soft)">${esc(usName)}</th>
       ${compCols.map((c) => `<th>${c.rank}위 · ${esc(c.name)}</th>`).join("")}
     </tr>`;
     head.innerHTML = th;
@@ -912,10 +951,10 @@
     rows.push(`<tr><td style="font-weight:700;position:sticky;left:0;background:var(--card)">메뉴</td>
       <td style="background:var(--key-soft)">${us ? (us.menus || []).length + "개" : "–"}</td>
       ${compCols.map((c) => compCell(c, (d) => (d.menus || []).length + "개")).join("")}</tr>`);
-    // 시술 스타일
-    rows.push(`<tr><td style="font-weight:700;position:sticky;left:0;background:var(--card)">시술 스타일 사진</td>
-      <td style="background:var(--key-soft)">${us ? fmtInt(us.stylesTotal) + "개" : "–"}</td>
-      ${compCols.map((c) => compCell(c, (d) => fmtInt(d.stylesTotal) + "개")).join("")}</tr>`);
+    // 사진(시술 스타일 · 일반 사진)
+    rows.push(`<tr><td style="font-weight:700;position:sticky;left:0;background:var(--card)">${esc(photoMetricLabel(us))}</td>
+      <td style="background:var(--key-soft)">${us ? fmtInt(photoMetric(us)) + "개" : "–"}</td>
+      ${compCols.map((c) => compCell(c, (d) => fmtInt(photoMetric(d)) + "개")).join("")}</tr>`);
     // 거리
     rows.push(`<tr><td style="font-weight:700;position:sticky;left:0;background:var(--card)">우리 매장과 거리</td>
       <td style="background:var(--key-soft)"><span class="muted">–</span></td>
@@ -939,8 +978,8 @@
       const cardHtml = [];
       if (us) {
         cardHtml.push(`<div class="row" style="border:1px solid var(--key-soft)">
-          <div class="row-top"><p class="row-title">그린네일 금천점 <span class="badge b-key">우리 매장 · ${esc(ourRank)}</span></p>
-          <a class="copy-btn" href="${esc(us.placeUrl || STORE.placeUrl)}" target="_blank" rel="noopener" style="text-decoration:none">플레이스 열기</a></div>
+          <div class="row-top"><p class="row-title">${esc(us.name || DEFAULT_STORE.name)} <span class="badge b-key">우리 매장 · ${esc(ourRank)}</span></p>
+          <a class="copy-btn" href="${esc(us.placeUrl || `https://pcmap.place.naver.com/place/${state.placeId}/home`)}" target="_blank" rel="noopener" style="text-decoration:none">플레이스 열기</a></div>
           <p class="row-sub">방문자 리뷰 ${fmtInt(us.visitorReviews)} · 블로그 리뷰 ${fmtInt(us.blogReviews)} · 평점 ${us.visitorScore != null ? Number(us.visitorScore).toFixed(2) : "–"}</p>
           <p class="row-sub">대표 키워드: ${esc((us.keywordList || []).join(", ") || "–")}</p>
         </div>`);
@@ -953,7 +992,7 @@
         else {
           const d = rec.data;
           const m = us ? haversineM(us.lat, us.lng, d.lat, d.lng) : null;
-          inner = `<p class="row-sub">방문자 리뷰 ${fmtInt(d.visitorReviews)} · 블로그 리뷰 ${fmtInt(d.blogReviews)} · 평점 ${d.visitorScore != null ? Number(d.visitorScore).toFixed(2) : "–"} · 쿠폰 ${d.couponCount}개 · 스타일 ${fmtInt(d.stylesTotal)}</p>
+          inner = `<p class="row-sub">방문자 리뷰 ${fmtInt(d.visitorReviews)} · 블로그 리뷰 ${fmtInt(d.blogReviews)} · 평점 ${d.visitorScore != null ? Number(d.visitorScore).toFixed(2) : "–"} · 쿠폰 ${d.couponCount}개 · 사진 ${fmtInt(photoMetric(d))}</p>
             <p class="row-sub">대표 키워드: ${esc((d.keywordList || []).join(", ") || "–")}</p>
             <p class="row-sub">${esc(d.roadAddress || "")}${m != null ? ` · 우리 매장에서 ${m >= 1000 ? (m / 1000).toFixed(1) + "km" : "약 " + m + "m"}` : ""}</p>`;
         }
@@ -1028,7 +1067,7 @@
         rows.push(gapRowHtml("평점", Number(us.visitorScore).toFixed(2), `상위 ${n}곳 평균 ${a.toFixed(2)}`, badge));
       }
     }
-    addNum("시술 스타일 사진", us.stylesTotal, loaded.map((d) => d.stylesTotal), "장");
+    addNum(photoMetricLabel(us), photoMetric(us), loaded.map((d) => photoMetric(d)), "장");
     addNum("메뉴 수", (us.menus || []).length, loaded.map((d) => (d.menus || []).length), "개");
     {
       const k = loaded.filter((d) => d.feedExist).length;
@@ -1119,13 +1158,13 @@
   // SEO 진단
   // ---------------------------------------------------------------------------
   const SEO_CHECKLIST = [
-    { id: "kw5", title: "대표 키워드 5개를 지역+시술 조합으로 채웠다", desc: "예: 독산동네일 · 독산동젤네일 · 금천구네일 · 금천구젤네일 · 시흥동네일" },
-    { id: "intro", title: "소개글 첫 문단에 지역명·시술명을 자연스럽게 넣었다", desc: "첫 2줄 안에 ‘금천구 독산동 네일샵’처럼 읽히게" },
-    { id: "road", title: "오시는 길에 도보 시간·랜드마크·주차 안내를 적었다", desc: "‘독산동 우체국 도보 5분, 주차는 주변 공영주차장’처럼" },
-    { id: "feed", title: "이번 주 소식(신상 컬러·이달의 아트·시술 사진)을 올렸다", desc: "플레이스 소식 탭에 사진 1장 이상과 함께" },
+    { id: "kw5", title: "대표 키워드 5개를 지역+업종·서비스 조합으로 채웠다", desc: "예: 지역명 + 업종/대표 서비스 (한 줄에 키워드 1개)" },
+    { id: "intro", title: "소개글 첫 문단에 지역명·업종/서비스를 자연스럽게 넣었다", desc: "첫 2줄 안에 ‘지역 + 업종’이 읽히게" },
+    { id: "road", title: "오시는 길에 도보 시간·랜드마크·주차 안내를 적었다", desc: "가까운 역·랜드마크·주차장 이름과 도보 시간을 함께" },
+    { id: "feed", title: "이번 주 소식(새 메뉴·소식·사진)을 올렸다", desc: "플레이스 소식 탭에 사진 1장 이상과 함께" },
     { id: "coupon", title: "쿠폰(첫 방문·리뷰 이벤트)을 등록하고 기간을 갱신했다", desc: "기간이 지난 쿠폰은 내리고 새 쿠폰으로 교체" },
     { id: "menu", title: "메뉴·가격표를 최신으로 정리하고 메뉴 사진을 넣었다", desc: "가격이 비어 있는 메뉴가 없는지 확인" },
-    { id: "style", title: "시술 사진(스타일)을 주 2회 이상 올렸다", desc: "시술 직후 사진을 모아 두고 꾸준히 업로드" },
+    { id: "style", title: "대표 사진·사진을 주 2회 이상 올렸다", desc: "사진을 모아 두고 꾸준히 업로드" },
     { id: "reply", title: "방문자 리뷰에 48시간 안에 답글을 달았다", desc: "미답글 리뷰 관리 체크리스트와 함께 확인" },
     { id: "bloglink", title: "블로그 후기를 플레이스에 연결했다", desc: "블로그 글을 플레이스 ‘블로그 리뷰’에 연결" },
     { id: "booking", title: "네이버 예약을 켜고 예약 메뉴를 정리했다", desc: "예약 버튼이 플레이스 첫 화면에 보이는지 확인" },
@@ -1133,36 +1172,22 @@
 
   const REPLY_CHECKLIST = [
     { id: "r1", title: "새 방문자 리뷰 확인", desc: "플레이스 리뷰 탭을 ‘최신순’으로 보고 새 리뷰를 확인했어요" },
-    { id: "r2", title: "사진 리뷰에 감사 답글", desc: "사진 속 디자인·시술을 한 가지 언급해 답글을 달았어요" },
-    { id: "r3", title: "3점 이하 리뷰에 정중한 답글", desc: "사과 + 무료 보수(7일 이내) 안내를 남겼어요" },
-    { id: "r4", title: "질문형 리뷰에 답글", desc: "예약·가격·유지기간 질문에 답하고 소개글을 보강했어요" },
+    { id: "r2", title: "사진 리뷰에 감사 답글", desc: "사진 속 메뉴·서비스·분위기를 한 가지 언급해 답글을 달았어요" },
+    { id: "r3", title: "3점 이하 리뷰에 정중한 답글", desc: "사과 + 보수·재방문 안내를 남겼어요" },
+    { id: "r4", title: "질문형 리뷰에 답글", desc: "예약·가격·영업시간 질문에 답하고 소개글을 보강했어요" },
     { id: "r5", title: "오래된 미답글 0건", desc: "7일 이상 지난 미답글이 없는지 확인했어요" },
-    { id: "r6", title: "답글에 대표 키워드 1회", desc: "지역+시술 키워드(예: 독산동 젤네일)를 자연스럽게 한 번 넣었어요" },
+    { id: "r6", title: "답글에 대표 키워드 1회", desc: "지역+업종/서비스 키워드를 자연스럽게 한 번 넣었어요" },
   ];
 
   const CAT_META = {
     cat1: { title: "대표 키워드 5개 적합도", max: 25 },
     cat2: { title: "소개글 · 오시는 길 키워드 밀도", max: 20 },
     cat3: { title: "소식 · 쿠폰 최신성", max: 20 },
-    cat4: { title: "메뉴 · 가격표 · 스타일 사진", max: 20 },
+    cat4: { title: "메뉴 · 가격표 · 사진", max: 20 },
     cat5: { title: "리뷰 기반 (방문자+블로그+평점)", max: 15 },
   };
 
   const normText = (s) => String(s || "").replace(/\s+/g, "").toLowerCase();
-  const REGION_WORDS = ["독산동", "금천구", "독산역", "가산동", "시흥동"];
-  const SERVICE_WORDS = ["네일", "젤네일", "페디", "웨딩", "속눈썹", "네일샵"];
-  const NICHE_SERVICES = ["젤네일", "페디", "웨딩", "속눈썹", "네일샵"];
-  // 대표 키워드의 일반명('네일', '네일샵')을 교체할 때 추천할 지역+시술 조합
-  const REPLACE_CANDIDATES = [
-    "독산동 젤네일",
-    "독산역 네일",
-    "금천구 젤네일",
-    "독산역 젤네일",
-    "금천구 웨딩네일",
-    "독산동 속눈썹펌",
-    "가산 네일",
-    "시흥동 젤네일",
-  ];
 
   function countOcc(haystack, needle) {
     if (!needle) return 0;
@@ -1177,9 +1202,365 @@
     return c;
   }
 
-  function suggestReplacementKeyword(existingList) {
-    const taken = existingList.map((k) => normText(k));
-    return REPLACE_CANDIDATES.filter((c) => !taken.includes(normText(c))).slice(0, 2);
+  // ---------------------------------------------------------------------------
+  // 매장 프로필 — 지역·업종·서비스를 플레이스 실측 데이터에서 동적으로 추출
+  // (네일 전용 고정 단어 없이 모든 업종에 같은 규칙을 적용한다)
+  // ---------------------------------------------------------------------------
+  const CITY_SUFFIX_RE = /(특별시|광역시)$/;
+  const DISTRICT_RE = /[가-힣]+(구|군)$/;
+  const NEIGHBORHOOD_RE = /[가-힣]+(동|읍|면)$/;
+  const CATEGORY_SUFFIX_RE = /(아트|샵|점|전문점|식당|구이|집|카페|베이커리|미용실)$/u;
+  const GENERIC_CAT_SUFFIX_RE = /(아트|샵|점|전문점|구이)$/u;
+  const AMENITY_STOP = [
+    "예약", "무선 인터넷", "와이파이", "대기공간", "간편결제", "제로페이", "지역화폐", "카드", "현금영수증",
+    "남/녀 화장실 구분", "단체 이용 가능", "주차", "발렛파킹", "반려동물 동반", "유아의자", "유아전용의자",
+    "유아시설", "유아시설 (놀이방)", "놀이방", "휠체어", "출입구 휠체어 이용가능", "화장실 휠체어 이용가능",
+    "좌석 휠체어 이용가능", "장애인 주차구역", "포장", "배달", "심야영업", "흡연", "금연", "예약 우선제",
+  ];
+  const TEXT_STOP = [
+    "예약", "가능", "있습니다", "없습니다", "합니다", "입니다", "안내", "문의", "이용", "고객", "매장", "방문",
+    "시간", "주소", "영업", "영업시간", "때문", "그리고", "또는", "에서", "으로", "주차장", "가까운", "편하게",
+    "감사합니다", "진행", "운영", "준비", "있는", "위해", "통해", "대한", "모든", "매번", "함께", "위치",
+  ];
+  const MENU_STOP = ["첫방문", "best", "이달의", "추천", "세트", "할인", "이벤트", "신규", "단품", "옵션", "기본", "고급", "한정", "신상", "특별", "보통"];
+  const FALSE_DONG = ["운동", "행동", "활동", "변동", "자동", "수동", "공동", "노동", "감동", "합동", "이동", "진동", "부동", "소동", "유동", "시동", "작동", "구동", "대동", "폭동", "충동", "전지역", "지역"];
+
+  function buildPlaceProfile(place) {
+    const p = place || {};
+    const NT = (s) => normText(s);
+    const clean = (s) => String(s == null ? "" : s).replace(/^[\s\-–—•·*※]+|[\s\-–—•·*※]+$/g, "").replace(/\s+/g, " ").trim();
+    const isStop = (t, list) => list.some((x) => NT(x) === NT(t));
+
+    // 1) 주소에서 시·구·동
+    const addrTokens = String(p.address || "").replace(/[(),]/g, " ").split(/\s+/).filter(Boolean);
+    const roadTokens = String(p.roadAddress || "").replace(/[(),]/g, " ").split(/\s+/).filter(Boolean);
+    const pick = (tokens, re) => tokens.find((t) => re.test(t)) || "";
+    const city = pick(addrTokens, CITY_SUFFIX_RE) || pick(roadTokens, CITY_SUFFIX_RE);
+    const district = pick(addrTokens, DISTRICT_RE) || pick(roadTokens, DISTRICT_RE);
+    const neighborhood = pick(addrTokens, NEIGHBORHOOD_RE) || pick(roadTokens, NEIGHBORHOOD_RE);
+
+    const contexts = [p.description, p.roadText, p.parkingText].map((x) => String(x || "")).join("\n");
+    const kwList = (p.keywordList || []).map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5);
+
+    // 2) 지역 후보 — 동네 → 구 → 역 → 인근 동·구
+    const regions = [];
+    const VERB_END_RE = /(다면|하면|시면|되면|으면|면서|는데|지만|니다)$/;
+    const pushRegion = (raw) => {
+      const t = clean(raw).replace(/(에서|으로|로|에|은|는|이|가|도|와|과|까지|부터)$/, "");
+      if (t.length < 2 || t.length > 8) return;
+      if (!/^[가-힣0-9]+$/.test(t)) return;
+      if (FALSE_DONG.includes(t) || VERB_END_RE.test(t)) return;
+      if (regions.some((x) => NT(x) === NT(t))) return;
+      regions.push(t);
+    };
+    if (neighborhood) pushRegion(neighborhood);
+    if (district && district !== neighborhood) pushRegion(district);
+
+    const stations = [];
+    const kwStations = [];
+    const stationRe = /([가-힣0-9]{2,8}역)/g;
+    let sm;
+    while ((sm = stationRe.exec(contexts)) !== null && stations.length < 1) {
+      const st = sm[1];
+      if (/지하철역|기차역/.test(st) || stations.includes(st)) continue;
+      stations.push(st);
+    }
+    kwList.forEach((k) => {
+      const m = String(k).match(/^([가-힣0-9]{2,8}역)/);
+      if (m && !stations.some((s) => NT(s) === NT(m[1])) && !kwStations.some((s) => NT(s) === NT(m[1]))) kwStations.push(m[1]);
+    });
+    stations.slice(0, 1).forEach(pushRegion);
+
+    const dongFrom = (text) => {
+      String(text || "")
+        .split(/[\s,./()\[\]{}:;!?~|·‘’"'\-]+/)
+        .forEach((tok) => {
+          if (regions.length >= 6) return;
+          const m = String(tok).match(/^([가-힣]{2,5}(?:동|읍|면|구))/);
+          if (!m) return;
+          const t = m[1];
+          if (FALSE_DONG.includes(t) || VERB_END_RE.test(t) || /(전지역|지역|지구|구청|구민)$/.test(t)) return;
+          if (district === t || neighborhood === t) return;
+          pushRegion(t);
+        });
+    };
+    dongFrom(p.description);
+    dongFrom(p.roadText);
+    dongFrom(p.parkingText);
+    kwList.forEach((k) => {
+      if (regions.length >= 6) return;
+      const m = String(k).match(/^([가-힣]{2,5}(?:동|구))/);
+      if (m && !/(구청|구민)$/.test(m[1]) && !FALSE_DONG.includes(m[1]) && !VERB_END_RE.test(m[1])) pushRegion(m[1]);
+    });
+    // 대표 키워드에서만 나온 역 이름은 인근 동 이름 뒤에 붙인다
+    kwStations.slice(0, 2).forEach((st) => { if (regions.length < 6) pushRegion(st); });
+    const regionList = regions.slice(0, 6);
+    const regionStems = [];
+    regionList.forEach((r) => {
+      if (!regionStems.includes(r)) regionStems.push(r);
+      const stem = r.replace(/(동|읍|면|구|군|역)$/, "");
+      if (stem.length >= 2 && !regionStems.includes(stem)) regionStems.push(stem);
+    });
+    const hasRegionIn = (kw) => {
+      const nk = NT(kw);
+      return regionStems.some((r) => r && nk.includes(NT(r)));
+    };
+    // 대표 키워드에서 지역 접두어를 떼고 서비스 부분만 남긴다 (예: 독산동네일 → 네일)
+    const stripRegion = (kw) => {
+      let s = String(kw || "").trim();
+      const m = s.match(/^[가-힣0-9]{2,8}(?:구청|동|읍|면|구|역)/);
+      if (m && m[0].length >= 2 && m[0].length < s.length) return s.slice(m[0].length).trim();
+      const all = regionList.concat(regionStems).filter(Boolean).sort((a, b) => b.length - a.length);
+      for (const r of all) {
+        if (NT(s).startsWith(NT(r)) && s.length > r.length) return s.slice(r.length).trim();
+      }
+      return s;
+    };
+
+    // 3) 업종·서비스 단어
+    const categories = String(p.category || "").trim().split(/[,/>|]+/).map((s) => s.trim()).filter(Boolean);
+    const nameTokens = String(p.name || "").split(/\s+/).map((x) => NT(x)).filter(Boolean);
+    const serviceTerms = [];
+    const addService = (raw) => {
+      const t = clean(raw).replace(/\(.*?\)/g, " ").replace(/\s+/g, " ").trim();
+      if (t.length < 2 || t.length > 20) return;
+      const n = NT(t);
+      if (!n || /\d/.test(t)) return;
+      if (isStop(t, AMENITY_STOP) || isStop(t, MENU_STOP) || isStop(t, TEXT_STOP)) return;
+      if (regionStems.some((r) => r && NT(r) === n)) return;
+      if (nameTokens.includes(n)) return;
+      if (serviceTerms.some((x) => NT(x) === n)) return;
+      serviceTerms.push(t);
+    };
+    const catStems = [];
+    categories.forEach((c) => {
+      addService(c);
+      const stem = c.replace(CATEGORY_SUFFIX_RE, "");
+      if (stem.length >= 2 && stem !== c) {
+        addService(stem);
+        if (!catStems.includes(stem)) catStems.push(stem);
+      } else if (c.length >= 2 && !catStems.includes(c)) {
+        catStems.push(c);
+      }
+    });
+    if (categories.length >= 2) {
+      let pre = categories[0];
+      for (let i = 1; i < categories.length; i++) {
+        while (pre && !categories[i].startsWith(pre)) pre = pre.slice(0, -1);
+      }
+      if (pre.length >= 2) addService(pre);
+    }
+
+    const kwSuffixes = [];
+    kwList.forEach((k) => {
+      const suffix = stripRegion(k);
+      if (suffix.length >= 2 && !kwSuffixes.some((s) => NT(s) === NT(suffix))) kwSuffixes.push(suffix);
+      if (hasRegionIn(k)) addService(suffix);
+    });
+    kwList.forEach((k) => {
+      if (hasRegionIn(k)) return;
+      const nk = NT(k);
+      const related = categories.some((c) => NT(c).includes(nk) || nk.includes(NT(c))) || serviceTerms.some((s) => { const ns = NT(s); return ns === nk || ns.includes(nk); });
+      if (related) addService(k);
+    });
+
+    const menus = Array.isArray(p.menus) ? p.menus : [];
+    const menuGroups = [];
+    const menuNames = [];
+    menus.forEach((m) => {
+      const g = clean(m && m.group);
+      if (g && !menuGroups.some((x) => NT(x) === NT(g))) menuGroups.push(g);
+      const nm = clean(m && m.name);
+      if (nm) menuNames.push(nm);
+      if (nm && m && m.group) {
+        const gg = clean(m.group);
+        if (gg && !menuGroups.some((x) => NT(x) === NT(gg))) menuGroups.push(gg);
+      }
+    });
+    menuGroups.forEach((g) => {
+      if (g.length >= 2) addService(g);
+      g.split(/\s+/).forEach((t) => { if (t.length >= 2) addService(t); });
+    });
+    const MENU_NOISE_RE = /(첫방문|할인|포토리뷰|결제|이벤트|쿠폰|리뷰)/;
+    menuNames.forEach((nm) => {
+      nm.split(/[|/·,()\[\]\-–—]+/).map((t) => clean(t)).forEach((t) => {
+        if (t.length < 2 || t.length > 12 || /\d/.test(t)) return;
+        if (MENU_NOISE_RE.test(t) || /^[A-Za-z0-9\s+]+$/.test(t)) return;
+        addService(t);
+      });
+    });
+
+    const features = [];
+    const addFeature = (raw) => {
+      const t = clean(raw);
+      if (t.length < 2 || isStop(t, AMENITY_STOP)) return;
+      if (!features.some((x) => NT(x) === NT(t))) features.push(t);
+      addService(t);
+      t.split(/\s+/).forEach((w) => { if (w.length >= 2) addService(w); });
+    };
+    (p.themes || []).forEach(addFeature);
+    (p.facilities || []).forEach(addFeature);
+    const coreServices = serviceTerms.slice();
+
+    // 소개글 낱말 보강 — 이미 찾은 서비스 단어를 포함하는 낱말만 (조사 꼬리 제거)
+    const descTokens = [];
+    const descSeen = {};
+    String(p.description || "")
+      .split(/[\s,.;:!?()[\]{}<>"'‘’“”~|·/\\+\-–—]+/)
+      .forEach((tokRaw) => {
+        const t = clean(tokRaw).replace(/(부터|까지|에서|으로|처럼|보다|같이|하고|에는|에도|입니다|이다|로|을|를|이|가|은|는|의|에|도|와|과|만)$/, "");
+        if (t.length < 2 || t.length > 10 || !/^[가-힣A-Za-z0-9]+$/.test(t)) return;
+        if (isStop(t, TEXT_STOP) || isStop(t, AMENITY_STOP) || isStop(t, MENU_STOP)) return;
+        if (descSeen[NT(t)]) return;
+        descSeen[NT(t)] = true;
+        descTokens.push(t);
+      });
+    const rootTokens = descTokens
+      .filter((tok) => {
+        const n = NT(tok);
+        return coreServices.some((r) => { const nr = NT(r); return nr.length >= 2 && n.includes(nr); });
+      })
+      .sort((x, y) => NT(x).length - NT(y).length);
+    rootTokens.forEach((tok) => addService(tok));
+    const serviceTermsAll = serviceTerms.slice(0, 32);
+
+    // 4) 지역+서비스 조합에 쓸 서비스 단어 (카테고리 → 대표 키워드 → 특징 순)
+    const comboSeeds = [];
+    const seedAdd = (raw) => {
+      const t = clean(raw);
+      if (t.length < 2 || t.replace(/\s+/g, "").length > 6) return;
+      if (!/^[가-힣A-Za-z]+$/.test(t.replace(/\s+/g, " "))) return;
+      const n = NT(t);
+      if (comboSeeds.some((x) => NT(x) === n)) return;
+      comboSeeds.push(t);
+    };
+    catStems.forEach(seedAdd);
+    const rootBase = catStems[0] || categories[0] || "";
+    const rootNorm = NT(rootBase);
+    // 대표 키워드의 서비스 부분을 빈도순으로
+    const freq = {};
+    kwList.forEach((k) => {
+      const s = stripRegion(k);
+      if (s.length >= 2 && s.length <= 8) freq[s] = (freq[s] || 0) + 1;
+    });
+    Object.keys(freq)
+      .sort((a, b) => freq[b] - freq[a])
+      .forEach((s) => { if (!GENERIC_CAT_SUFFIX_RE.test(s)) seedAdd(s); });
+    // 카테고리 뿌리를 포함하는 서비스 단어(예: 젤네일, 웨딩네일)
+    serviceTermsAll.forEach((t) => {
+      if (rootNorm.length >= 2 && NT(t).includes(rootNorm) && !GENERIC_CAT_SUFFIX_RE.test(t)) seedAdd(t);
+    });
+    // 특징·메뉴 묶음 등 나머지
+    coreServices.forEach((t) => { if (/^[가-힣]+(\s[가-힣]+)?$/.test(t)) seedAdd(t); });
+    const comboServices = comboSeeds.slice(0, 5);
+    const comboServiceRoot = comboServices[0] || categories[0] || "";
+
+    // 5) 운영 정보
+    const conveniences = Array.isArray(p.conveniences) ? p.conveniences.map((x) => String(x)) : [];
+    const hasWeekend = (p.hours || []).some((h) => /토|일/.test(String((h && h.day) || "")));
+    const prices = menus
+      .map((m) => String((m && m.price) || "").replace(/,/g, "").match(/(\d{3,})/))
+      .filter(Boolean)
+      .map((m) => Number(m[1]))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const priceMin = prices.length ? Math.min(...prices) : null;
+    const priceMax = prices.length ? Math.max(...prices) : null;
+
+    const stylesTotalNum = Number(p.stylesTotal || 0);
+    const photoTotalNum = Number(p.photoTotal || 0);
+    const photoMetricNum = stylesTotalNum > 0 ? stylesTotalNum : photoTotalNum;
+
+    const strongPoints = (p.votedKeywords || [])
+      .map((v) => String((v && v.name) || "").trim())
+      .filter(Boolean)
+      .slice(0, 4);
+
+    return {
+      city,
+      cityShort: city.replace(CITY_SUFFIX_RE, ""),
+      district,
+      neighborhood,
+      regions: regionList,
+      regionStems,
+      stations,
+      categories,
+      categoryRaw: String(p.category || "").trim(),
+      serviceTerms: serviceTermsAll,
+      coreServices,
+      kwSuffixes,
+      comboServices,
+      primaryService: comboServiceRoot,
+      features,
+      menus,
+      menuGroups,
+      menuNames,
+      priceMin,
+      priceMax,
+      conveniences,
+      hasWeekend,
+      hasReservation: conveniences.includes("예약") || !!p.bookingUrl,
+      parkingFree: !!p.parkingFree,
+      hasBasicParking: !!p.hasBasicParking,
+      nearbyParking: !!p.nearbyParking,
+      parkingText: String(p.parkingText || ""),
+      stylesTotal: stylesTotalNum,
+      photoTotal: photoTotalNum,
+      photoMetric: photoMetricNum,
+      strongPoints,
+      kwList,
+    };
+  }
+
+  // 키워드가 ‘지역’을 포함하는지 / ‘서비스·업종’ 단어를 포함하는지 (프로필 기준)
+  function profileKeywordHasRegion(prof, kw) {
+    const nk = normText(kw);
+    return prof.regionStems.some((r) => r && nk.includes(normText(r)));
+  }
+  function profileKeywordHasService(prof, kw) {
+    const nk = normText(kw);
+    return (
+      prof.serviceTerms.some((s) => { const ns = normText(s); return ns.length >= 2 && nk.includes(ns); }) ||
+      prof.categories.some((c) => nk.includes(normText(c)))
+    );
+  }
+
+  // 이 매장의 기본 추적 키워드 4개 — 지역 우선순위(동네·구·역·인근) × 대표 서비스
+  function buildDefaultKeywords(place) {
+    const prof = buildPlaceProfile(place);
+    const svc = prof.comboServices[0] || prof.categories[0] || "";
+    if (!svc) return [];
+    const out = [];
+    prof.regions.slice(0, 4).forEach((r) => {
+      const kw = `${r} ${svc}`.replace(/\s+/g, " ").trim();
+      if (kw && !out.some((x) => normText(x) === normText(kw))) out.push(kw);
+    });
+    return out.slice(0, 4);
+  }
+
+  // 이 매장의 목표(롱테일) 키워드 6개 — 다른 서비스 조합·인근 지역·운영 특징 연결
+  function buildGoalKeywords(place) {
+    const prof = buildPlaceProfile(place);
+    const services = prof.comboServices;
+    const primary = services[0] || "";
+    const svc2 = services[1] || primary;
+    const svc3 = services[2] || svc2;
+    const regions = prof.regions;
+    if (!primary || !regions.length) return [];
+    const out = [];
+    const add = (kw, note) => {
+      const k = String(kw || "").replace(/\s+/g, " ").trim();
+      if (!k || out.some((x) => normText(x.kw) === normText(k))) return;
+      out.push({ kw: k, note: note || "" });
+    };
+    add(`${regions[0]} ${svc2}`, "서비스·메뉴 확장 1순위");
+    if (regions[1]) add(`${regions[1]} ${svc2}`, `${regions[1]} 전체 검색`);
+    add(`${regions[regions.length > 4 ? 4 : regions.length - 1]} ${primary}`, "인접 지역");
+    if (regions[1]) add(`${regions[1]} ${svc3}`, "롱테일 조합");
+    if (regions[2]) add(`${regions[2]} ${svc2}`, "역세권 + 서비스 조합");
+    if (prof.features[0] && regions[0]) add(`${regions[0]} ${prof.features[0]}`, `${prof.features[0]} 운영 연결`);
+    for (let i = 3; i < services.length && out.length < 6; i++) add(`${regions[0]} ${services[i]}`, "서비스 확장");
+    for (let j = 2; j < regions.length && out.length < 6; j++) add(`${regions[j]} ${primary}`, "지역 확장");
+    return out.slice(0, 6);
   }
 
   // ---------------------------------------------------------------------------
@@ -1192,25 +1573,9 @@
     "·": ",", "•": ",", "ㆍ": ",", "→": ">", "⇒": ">", "—": "-", "–": "-", "−": "-",
     "‘": "'", "’": "'", "“": "'", "”": "'", '"': "'", "…": "...", "×": "x",
     "（": "(", "）": ")", "！": "!", "？": "?", "：": ":", "，": ",", "．": ".",
+    "|": " ", "/": "/", "~": "~",
   };
-  // API 값이 비어 있을 때만 쓰는 기준값(2026-12-24 실측 플레이스 기준)
-  const SMART_PLACE_FALLBACK = {
-    district: "금천구",
-    neighborhood: "독산동",
-    name: "그린네일 금천점",
-    roadLine: "서울 금천구 독산로74길 6, 1층",
-    jibunLine: "독산동 1020-3",
-    hours: "매일 10:00~21:00",
-    stationExit: "독산역 1번 출구",
-    stationMin: "25",
-    stationKm: "1.5km",
-    postOffice: "독산동 우체국",
-    postOfficeMin: "5",
-    parkingName: "독산4동공영주차장",
-    parkingAddr: "독산로78다길 9",
-    parkingMin: "3",
-    landmark: "선문고 옆",
-  };
+  const PRIVATE_NAME_GUARD = ["김종천"];
 
   function isAllowedSmartPlaceChar(ch) {
     if (ch == null || ch === "") return true;
@@ -1250,7 +1615,7 @@
     const s = Array.from(String(text == null ? "" : text))
       .map((ch) => (isAllowedSmartPlaceChar(ch) ? ch : SMART_PLACE_REPLACE_MAP[ch] != null ? SMART_PLACE_REPLACE_MAP[ch] : ""))
       .join("");
-    return s.replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim();
+    return s.replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
   }
 
   function smartPlaceCharCount(text) {
@@ -1261,173 +1626,531 @@
     return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   }
 
-  // 플레이스 실측값(이름·주소·영업시간·오시는 길 원문)에서 문구에 넣을 값을 뽑는다.
-  function buildPlaceCopyContext(place) {
-    const pl = place || {};
-    const F = SMART_PLACE_FALLBACK;
-    const address = String(pl.address || "").trim();
-    const roadAddress = String(pl.roadAddress || "").trim();
-    const roadText = String(pl.roadText || "");
-    const name = String(pl.name || "").trim() || F.name;
-    const tokens = address.split(/\s+/).filter(Boolean);
-    const district = tokens.find((t) => /[가-힣]구$/.test(t)) || tokens.find((t) => /[가-힣]+(시|군)$/.test(t)) || F.district;
-    const neighborhood = tokens.find((t) => /[가-힣]동$/.test(t)) || F.neighborhood;
-    const jibunNum = tokens.find((t) => /^\d+(?:-\d+)?$/.test(t)) || "";
-    const jibunLine = jibunNum ? `${neighborhood} ${jibunNum}` : F.jibunLine;
-    let roadLine = roadAddress.replace(new RegExp("\\s*" + escapeRegExp(name) + "\\s*$"), "").trim();
-    roadLine = roadLine.replace(/([^,\s])\s+(?=\d+층(?:\s|$))/, "$1, ");
-    if (!roadLine) roadLine = F.roadLine;
-    const hours = String(pl.hoursSummary || "").trim() || F.hours;
+  // 글자 수 제한에 맞춰 문단 → 문장 순서로 자연스럽게 자른다.
+  function fitText(text, max) {
+    const s = String(text == null ? "" : text).trim();
+    if (max == null || smartPlaceCharCount(s) <= max) return s;
+    const paras = s.split("\n");
+    const kept = [];
+    for (const para of paras) {
+      const cand = kept.concat(para).join("\n");
+      if (smartPlaceCharCount(cand) <= max) {
+        kept.push(para);
+        continue;
+      }
+      const sentences = para.match(/[^.!?]+[.!?]?/g) || [para];
+      let cur = kept.join("\n");
+      for (const sent of sentences) {
+        const next = cur ? cur + "\n" + sent.trim() : sent.trim();
+        if (smartPlaceCharCount(next) <= max) cur = next;
+        else if (!cur) cur = Array.from(sent.trim()).slice(0, max).join("").trim();
+        else break;
+      }
+      return cur.trim();
+    }
+    const joined = kept.join("\n").trim();
+    if (!joined) return Array.from(s).slice(0, max).join("").trim();
+    return joined;
+  }
 
-    // 오시는 길 원문에서 역·우체국·주차 안내를 실측 추출(문구에 없으면 기준값 유지)
-    let stationExit = F.stationExit, stationMin = F.stationMin, stationKm = F.stationKm;
-    const st = roadText.match(/([가-힣0-9]+역\s*\d+번\s*출구)에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분(?:\s*\(\s*([0-9.]+\s*km)\s*\))?/);
-    if (st) {
-      stationExit = st[1].replace(/\s+/g, " ").trim();
-      stationMin = st[2];
-      if (st[3]) stationKm = st[3].replace(/\s+/g, "");
-    }
-    let postOffice = F.postOffice, postOfficeMin = F.postOfficeMin;
-    const po = roadText.match(/([가-힣]+우체국)에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분/);
-    if (po) {
-      postOffice = po[1];
-      postOfficeMin = po[2];
-    }
-    let parkingName = F.parkingName, parkingAddr = F.parkingAddr, parkingMin = F.parkingMin;
-    const pk = roadText.match(/([가-힣0-9]+공영주차장)\s*\(\s*([^),]+?)\s*(?:,\s*도보\s*(?:약\s*)?([0-9.]+)\s*분)?\s*\)/);
-    if (pk) {
-      parkingName = pk[1];
-      parkingAddr = pk[2].trim();
-      if (pk[3]) parkingMin = pk[3];
-    }
-    const parkingArea = parkingName.replace(/공영주차장$/, "").trim();
-    const regionList = [];
-    [district, neighborhood, "시흥동", "가산동"].forEach((r) => {
-      if (r && regionList.indexOf(r) < 0) regionList.push(r);
+  // 문장 단위로 나눈다 (소수점 "1.5km" 같은 마침표는 자르지 않음).
+  function splitSentences(text) {
+    const out = [];
+    String(text || "").split(/\n+/).forEach((line) => {
+      let buf = "";
+      const chars = Array.from(line);
+      for (let i = 0; i < chars.length; i++) {
+        const ch = chars[i];
+        buf += ch;
+        if (/[.!?]/.test(ch)) {
+          const next = chars[i + 1];
+          if (next == null || /\s/.test(next)) {
+            const t = buf.trim();
+            if (t) out.push(t);
+            buf = "";
+          }
+        }
+      }
+      const rest = buf.trim();
+      if (rest) out.push(rest);
     });
-    return { district, neighborhood, name, roadLine, jibunLine, hours, stationExit, stationMin, stationKm, postOffice, postOfficeMin, parkingName, parkingAddr, parkingMin, parkingArea, landmark: F.landmark, regionList };
+    return out;
   }
 
-  function isGenericServiceKeyword(kw) {
-    const nk = normText(kw);
-    if (!nk) return false;
-    const hasRegion = REGION_WORDS.some((r) => nk.includes(r));
-    const hasService = SERVICE_WORDS.some((s) => nk.includes(s));
-    return hasService && !hasRegion;
+  // 플레이스 실측값(주소·오시는 길 원문·주차 안내)에서 문구에 넣을 값을 뽑는다.
+  function buildPlaceCopyContext(place, profArg) {
+    const p = place || {};
+    const prof = profArg || buildPlaceProfile(p);
+    const clean = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+    const name = clean(p.name);
+
+    let roadLine = clean(p.roadAddress);
+    if (name) roadLine = roadLine.replace(new RegExp("\\s*" + escapeRegExp(name) + "\\s*$"), "").trim();
+    roadLine = roadLine.replace(/([^,\s])\s+(?=\d+층(?:\s|$))/, "$1, ").trim();
+    const addrTokens = String(p.address || "").split(/\s+/).filter(Boolean);
+    const jibunNum = addrTokens.find((t) => /^\d+(?:-\d+)?$/.test(t)) || "";
+    const jibunLine = jibunNum && prof.neighborhood ? `${prof.neighborhood} ${jibunNum}` : "";
+    const hours = clean(p.hoursSummary);
+    const roadText = String(p.roadText || "");
+    const parkingText = String(p.parkingText || "");
+
+    // 역·출구·도보 시간
+    let stationExit = "";
+    let stationMin = "";
+    let stationKm = "";
+    const st = roadText.match(/([가-힣0-9]+역)\s*(\d+번\s*출구)?에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분(?:\s*\(\s*([0-9.]+\s*km)\s*\))?/);
+    if (st) {
+      stationExit = `${st[1]}${st[2] ? " " + st[2].replace(/\s+/g, " ") : ""}`.trim();
+      stationMin = st[3];
+      if (st[4]) stationKm = st[4].replace(/\s+/g, "");
+    }
+    // 우체국 등 랜드마크 도보 시간
+    let landmarkPlace = "";
+    let landmarkMin = "";
+    const po = roadText.match(/([가-힣]{2,10}\s?(?:우체국|은행|마트|학교|병원|약국|공원))에서?\s*도보\s*(?:약\s*)?([0-9.]+)\s*분/);
+    if (po) {
+      landmarkPlace = po[1];
+      landmarkMin = po[2];
+    }
+
+    const roadLines = roadText.split(/\n+/).map((l) => clean(l)).filter(Boolean);
+    // 랜드마크 문장 (오시는 길 원문에서 첫 번째 위치 설명 문장)
+    const landmarkRe = /(맞은편|옆|건너편|건물입니다|층입니다|층에 있습니다|내 위치|지하\s*\d)/;
+    let landmark = "";
+    for (const line of roadLines) {
+      if (/주차/.test(line)) continue;
+      if (roadLine && normText(line) === normText(roadLine)) continue;
+      if (name && normText(line).includes(normText(name)) && normText(line).includes(normText(roadLine))) continue;
+      if (landmarkRe.test(line)) {
+        landmark = line.replace(/^[\-•·※\s]+/, "").trim();
+        break;
+      }
+    }
+
+    // 주차 관련 문장 — 줄바꿈과 " / " 구분을 모두 줄로 보고, 문장 중 '주차'가 있는 것만
+    const parkingSentences = [];
+    [parkingText, roadText].forEach((txt) => {
+      const flat = String(txt || "").replace(/\s+\/\s+/g, "\n");
+      splitSentences(flat).forEach((raw) => {
+        const line = raw.replace(/^[\-•·*※@\s]+/, "").trim();
+        if (!line || !/주차/.test(line)) return;
+        if (parkingSentences.some((x) => normText(x) === normText(line))) return;
+        parkingSentences.push(line);
+      });
+    });
+    const noDedicatedParking = /전용\s*주차장(?:은|이)?\s*없|주차\s*불가|주차\s*안\s*됩|매장\s*앞\s*주차\s*절대\s*금지/.test(parkingText + "\n" + roadText);
+    const pkSource = parkingText + "\n" + roadText;
+    const pk = pkSource.match(/([가-힣0-9]+(?:공영)?주차장)\s*(?:\(([^)\n]{1,60})\))?/);
+    let parkingName = pk ? pk[1] : "";
+    let parkingAddr = pk && pk[2] ? pk[2].trim() : "";
+    let parkingMin = "";
+    if (parkingAddr) {
+      const m2 = parkingAddr.match(/(.*?)[,\s]*도보\s*(?:약\s*)?([0-9.]+)\s*분/);
+      if (m2) {
+        parkingAddr = m2[1].trim();
+        parkingMin = m2[2];
+      }
+    }
+    if (parkingName && !parkingMin) {
+      const after = pkSource.slice(pkSource.indexOf(parkingName) + parkingName.length, pkSource.indexOf(parkingName) + parkingName.length + 60);
+      const m3 = after.match(/도보\s*(?:약\s*)?([0-9.]+)\s*분/);
+      if (m3) parkingMin = m3[1];
+    }
+    const parkingAvailable = prof.hasBasicParking || (p.conveniences || []).some((c) => String(c).includes("주차")) || prof.parkingFree;
+    const parkingArea = parkingName.replace(/공영주차장$/, "").trim();
+
+    // 방향 안내 문장(버스·자가용 등) — 주소·키워드 오염 줄은 뺀다
+    const directionLines = [];
+    let stopFrom = -1;
+    roadLines.forEach((line, idx) => {
+      if (/대표\s*키워드/.test(line)) stopFrom = idx;
+    });
+    roadLines.forEach((line, idx) => {
+      if (stopFrom >= 0 && idx >= stopFrom) return;
+      if (line.length < 2) return;
+      if (roadLine && (normText(line) === normText(roadLine) || normText(line).includes(normText(roadLine)))) return;
+      if (landmark && normText(line) === normText(landmark)) return;
+      if (/주차/.test(line)) return;
+      if (/(찾고 계시다면|예약 및 문의|도보\s*(?:약\s*)?[0-9.]+\s*분)/.test(line)) return;
+      if (prof.kwList.some((k) => normText(k) === normText(line))) return;
+      if (directionLines.some((x) => normText(x) === normText(line))) return;
+      directionLines.push(line.replace(/\s+/g, " "));
+    });
+
+    // 소개글에 넣을 서비스 예시(짧은 것 우선)
+    const serviceExamples = prof.comboServices.slice(0, 4);
+    const extraServices = prof.serviceTerms.filter((s) => !serviceExamples.some((x) => normText(x) === normText(s)) && s.length <= 8).slice(0, 4);
+
+    return {
+      prof,
+      name,
+      roadLine,
+      jibunLine,
+      hours,
+      tel: clean(p.tel),
+      roadText,
+      parkingText,
+      stationExit,
+      stationMin,
+      stationKm,
+      landmarkPlace,
+      landmarkMin,
+      landmark,
+      parkingName,
+      parkingAddr,
+      parkingMin,
+      parkingArea,
+      noDedicatedParking,
+      parkingAvailable,
+      parkingSentences,
+      directionLines,
+      serviceExamples,
+      extraServices,
+    };
   }
 
-  // 현재 대표 키워드에서 일반명(네일·네일샵 등)을 감지해 지역+시술 조합으로 채운 교체안을 만든다.
-  function buildKeywordReplacePlan(place, ctx) {
-    const c = ctx || buildPlaceCopyContext(place);
+  // ① 대표 키워드 5개 — 현재 대표 키워드에서 지역 없는 일반명을 감지해 지역+서비스 조합으로 채운다.
+  function buildKeywordReplacePlan(place) {
+    const prof = buildPlaceProfile(place);
     const rawList = ((place && place.keywordList) || []).map((k) => String(k || "").trim()).filter(Boolean).slice(0, 5);
     const isEmpty = rawList.length === 0;
     const kwList = rawList;
-    const generic = kwList.filter((k) => isGenericServiceKeyword(k));
-    const pool = [`${c.neighborhood}네일`, `${c.neighborhood}젤네일`, `${c.district}네일`, `${c.district}젤네일`];
-    // 5번째 자리: 현재 목록에 있는 다른 ‘~동네일’ 실측 키워드(예: 시흥동네일)를 살리고, 없으면 시흥동네일
-    const extra = kwList.find((k) => {
-      const nk = normText(k);
-      return /^[가-힣]+동네일$/.test(nk) && pool.every((x) => normText(x) !== nk);
-    });
-    if (extra) pool.push(extra);
-    else if (pool.every((x) => normText(x) !== normText("시흥동네일"))) pool.push("시흥동네일");
+    const hasReg = (k) => profileKeywordHasRegion(prof, k);
+    const hasSvc = (k) => profileKeywordHasService(prof, k);
+    const generic = kwList.filter((k) => !hasReg(k) || !hasSvc(k));
+    const flat = kwList.some((k) => hasReg(k) && !/\s/.test(k));
+    const joinKw = (r, s) => (flat ? `${r}${s}` : `${r} ${s}`);
 
-    let basic;
-    if (isEmpty) {
-      basic = pool.slice(0, 5);
-    } else {
-      const used = {};
-      kwList.forEach((k) => {
-        if (!isGenericServiceKeyword(k)) used[normText(k)] = true;
+    const services = prof.comboServices.slice(0, 4);
+    const regions = prof.regions.slice(0, 5);
+    const pool = [];
+    regions.forEach((r) => {
+      services.forEach((s) => {
+        const k = joinKw(r, s);
+        if (k && !pool.some((x) => normText(x) === normText(k))) pool.push(k);
       });
-      const queue = pool.filter((x) => !used[normText(x)]);
-      let qi = 0;
-      basic = kwList.map((k) => {
-        if (!isGenericServiceKeyword(k)) return k;
-        while (qi < queue.length && used[normText(queue[qi])]) qi++;
-        const pick = queue[qi] || `${c.district}네일`;
-        used[normText(pick)] = true;
-        qi++;
-        return pick;
-      });
-      if (generic.length) {
-        // 교체안은 기준 순서(동네일 · 동젤네일 · 구네일 · 구젤네일 · 5번째)로 정돈하고, 기준 밖의 기존 좋은 키워드는 뒤에 남긴다.
-        const ordered = [];
-        pool.forEach((x) => {
-          const hit = basic.find((k) => normText(k) === normText(x));
-          if (hit && ordered.indexOf(hit) < 0) ordered.push(hit);
-        });
-        basic.forEach((k) => {
-          if (ordered.indexOf(k) < 0) ordered.push(k);
-        });
-        basic = ordered.slice(0, 5);
-      }
-    }
-    // 웨딩 강조 대안: 시흥동네일 자리에 ‘구+웨딩네일’
-    const weddingKw = `${c.district}웨딩네일`;
-    const wedding = basic.slice();
-    let weddingFrom = null;
-    if (!wedding.some((k) => normText(k) === normText(weddingKw))) {
-      let wi = wedding.findIndex((k) => normText(k) === normText("시흥동네일"));
-      if (wi < 0) wi = wedding.length >= 5 ? 4 : wedding.length - 1;
-      if (wi >= 0) {
-        weddingFrom = wedding[wi];
-        wedding[wi] = weddingKw;
-      }
-    }
-    return { kwList, generic, basic, wedding, weddingKw, weddingFrom, hasGeneric: generic.length > 0, isEmpty };
+    });
+
+    let basic = [];
+    kwList.forEach((k) => {
+      if (hasReg(k) && hasSvc(k) && !basic.some((x) => normText(x) === normText(k))) basic.push(k);
+    });
+    pool.forEach((k) => {
+      if (basic.length >= 5) return;
+      if (!basic.some((x) => normText(x) === normText(k))) basic.push(k);
+    });
+    basic = basic.slice(0, 5);
+    if (!basic.length) basic = pool.slice(0, 5);
+    return { kwList, generic, basic, hasGeneric: generic.length > 0, isEmpty, flat, prof, services, regions, pool };
   }
 
-  // 완성 문구 5종(키워드 기본형·대안 / 소개글 / 오시는 길 / 홍보문구 / 상세 소개 제목·설명)을 만든다.
-  function buildSmartPlaceCopy(place) {
-    const p = place || {};
-    const ctx = buildPlaceCopyContext(p);
-    const kwPlan = buildKeywordReplacePlan(p, ctx);
-    const items = [];
+  // 상세설명 — 실측 데이터(주소·메뉴·리뷰 평가·편의·위치·영업시간)로 만든 소개글
+  function buildDetailCopy(p, ctx) {
+    const prof = ctx.prof;
+    const lines = [];
+    const dist = [prof.district, prof.neighborhood].filter(Boolean).join(" ");
+    const catText = prof.categories.join(", ");
+    const r0 = prof.regions[0] || prof.regions[1] || "";
+    // 첫 문단: 지역+업종 결합 표현이 자연스럽게 들어가게
+    const openBits = [];
+    if (dist && catText) openBits.push(`${dist} ${catText} ${ctx.name}입니다.`);
+    else if (dist && prof.primaryService) openBits.push(`${dist} ${prof.primaryService} ${ctx.name}입니다.`);
+    else if (ctx.name) openBits.push(`${ctx.name}입니다.`);
+    else if (catText) openBits.push(`${catText} 매장입니다.`);
+    const svcList = prof.comboServices.filter((s) => normText(s) !== normText(prof.primaryService)).slice(0, 4);
+    if (svcList.length) openBits.push(`주요 서비스는 ${svcList.join(", ")}입니다.`);
+    else if (prof.extraServicesList && prof.extraServicesList.length) openBits.push(`주요 서비스는 ${prof.extraServicesList.join(", ")}입니다.`);
+    if (prof.hasReservation) openBits.push("예약을 받고 운영합니다.");
+    lines.push(openBits.join(" "));
 
-    const kwItem = (id, title, kwArr, note) => ({
-      id,
-      title,
-      kind: "keywords",
-      text: kwArr.join("\n"),
-      count: kwArr.length,
-      countLimit: 5,
-      limit: null,
-      note,
-      patch: { keywordList: kwArr },
-    });
-
-    const genericNote = kwPlan.hasGeneric
-      ? `현재 대표 키워드의 일반명(${kwPlan.generic.map((k) => "‘" + k + "’").join(", ")})을 지역+시술 조합으로 바꾼 5개입니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요.`
-      : kwPlan.isEmpty
-        ? "플레이스 대표 키워드가 비어 있어 지역+시술 조합 5개를 제안합니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요."
-        : "현재 대표 키워드가 모두 지역+시술 조합이에요. 그대로 유지하면 됩니다.";
-    items.push(kwItem("kw-basic", kwPlan.hasGeneric ? "① 대표 키워드 교체 완성본 (기본형)" : "① 대표 키워드 5개 (지역+시술 조합)", kwPlan.basic, genericNote));
-    if (kwPlan.weddingFrom && kwPlan.wedding.join("\n") !== kwPlan.basic.join("\n")) {
-      items.push(
-        kwItem("kw-wedding", `① 대안 — 웨딩 강조형 (${kwPlan.weddingFrom} 자리에 ${kwPlan.weddingKw})`, kwPlan.wedding, "웨딩 상담·웨딩 시즌을 강조하고 싶을 때 기본형 대신 쓰는 대안입니다. 기본형과 대안 중 하나만 적용하세요.")
-      );
+    // 대표 메뉴
+    const menus = prof.menus.slice(0, 8);
+    if (menus.length) {
+      const menuLines = menus
+        .map((m) => {
+          const nm = String((m && m.name) || "").replace(/\|/g, " ").replace(/\s+/g, " ").trim();
+          const pr = String((m && m.price) || "").trim();
+          return nm ? `- ${nm}${pr ? ` ${pr}` : ""}` : "";
+        })
+        .filter(Boolean);
+      if (menuLines.length) lines.push(`[대표 메뉴]\n${menuLines.join("\n")}`);
     }
 
-    const intro = `${ctx.district} ${ctx.neighborhood} 1인 네일샵 ${ctx.name}입니다. 100% 예약제 1:1 맞춤 시술로 기본 젤네일부터 자석젤, 시럽젤, 프렌치, 그라데이션, 글리터, 플라워아트, 트위드네일, 캐릭터아트까지 취향대로 합니다. 이달의 아트와 컬러 변경 가능, 발 페디큐어, 속눈썹 연장 함께 가능. 웨딩네일은 본식 전 상담 후 드레스에 맞춰 제안. 꼼꼼한 큐티클 케어와 예쁜 쉐입, 오래 가는 고급 젤 사용, 시술 도구 철저 소독. 당일 예약, 주말 영업 가능. 위치: ${ctx.roadLine} (${ctx.jibunLine}), ${ctx.landmark}, ${ctx.postOffice} 도보 ${ctx.postOfficeMin}분, ${ctx.stationExit} 도보 ${ctx.stationMin}분(${ctx.stationKm}). 주차: 전용 주차장 없음, ${ctx.parkingName}(${ctx.parkingAddr})에서 도보 ${ctx.parkingMin}분. 예약: 네이버 예약, 네이버 톡톡, 스마트콜, 예약금 2만 원, 시술일 2일 전까지 변경/취소 가능. 영업시간: ${ctx.hours}`;
+    // 고객 평가 · 리뷰
+    const evalBits = [];
+    if (prof.strongPoints.length) evalBits.push(`방문자 리뷰에서 ${prof.strongPoints.slice(0, 3).map((s) => `'${s}'`).join(", ")} 평가를 가장 많이 받았습니다.`);
+    const vr = p.visitorReviews != null ? fmtInt(p.visitorReviews) : "";
+    const sc = p.visitorScore != null ? Number(p.visitorScore).toFixed(2) : "";
+    const br = p.blogReviews != null ? fmtInt(p.blogReviews) : "";
+    if (vr || sc || br) {
+      const parts = [];
+      if (vr) parts.push(`방문자 리뷰 ${vr}개`);
+      if (sc) parts.push(`평점 ${sc} / 5`);
+      if (br) parts.push(`블로그 리뷰 ${br}개`);
+      evalBits.push(`네이버 ${parts.join(", ")}.`);
+    }
+    if (evalBits.length) lines.push(`[고객 평가]\n${evalBits.join(" ")}`);
 
-    const road = `${ctx.roadLine} ${ctx.name} / ${ctx.neighborhood} 먹자골목 맞은편, 선문고 옆에 있습니다. ${ctx.postOffice}에서 도보 약 ${ctx.postOfficeMin}분, ${ctx.stationExit}에서 도보 약 ${ctx.stationMin}분(${ctx.stationKm}) 거리입니다. ※ 매장 전용 주차장은 없습니다. 자가용 이용 시 가장 가까운 ${ctx.parkingName}(${ctx.parkingAddr}, 도보 약 ${ctx.parkingMin}분)을 이용해 주세요. ${ctx.regionList.join(", ")} 인근에서 젤네일, 웨딩네일, 속눈썹 연장을 찾고 계시다면 편하게 방문해 주세요. 예약 및 문의는 네이버 예약 또는 인스타그램 프로필 링크를 이용해 주세요.`;
+    // 운영·편의 정보
+    const opBits = [];
+    if (prof.features.length) opBits.push(`운영 서비스: ${prof.features.slice(0, 5).join(", ")}`);
+    if (prof.conveniences.length) opBits.push(`편의 정보: ${prof.conveniences.slice(0, 6).join(", ")}`);
+    if (prof.hasWeekend) opBits.push("주말 영업");
+    if (prof.parkingFree) opBits.push("주차 가능(무료)");
+    else if (ctx.parkingAvailable) opBits.push("주차 가능");
+    if (opBits.length) lines.push(`[운영 안내]\n${opBits.join(". ")}.`);
 
-    const promo = `${ctx.neighborhood} 젤네일, 웨딩네일, 속눈썹 1:1 예약제, 주말 영업, ${ctx.parkingArea} 공영주차장 ${ctx.parkingMin}분`;
-    const title = `${ctx.neighborhood} 젤네일 웨딩네일 1인샵 ${ctx.name}`;
+    // 위치
+    const locBits = [];
+    const roadPart = [ctx.roadLine, ctx.jibunLine ? `(${ctx.jibunLine})` : ""].filter(Boolean).join(" ");
+    if (roadPart) locBits.push(`위치: ${roadPart}`);
+    if (ctx.landmark) locBits.push(ctx.landmark.replace(/[.]$/, "") + ".");
+    if (ctx.stationExit && ctx.stationMin) locBits.push(`${ctx.stationExit}에서 도보 약 ${ctx.stationMin}분${ctx.stationKm ? `(${ctx.stationKm})` : ""}.`);
+    if (ctx.landmarkPlace && ctx.landmarkMin) locBits.push(`${ctx.landmarkPlace}에서 도보 약 ${ctx.landmarkMin}분.`);
+    if (ctx.parkingName) locBits.push(`${ctx.parkingName}${ctx.parkingAddr ? `(${ctx.parkingAddr})` : ""}${ctx.parkingMin ? ` 도보 약 ${ctx.parkingMin}분` : ""}.`);
+    else if (ctx.noDedicatedParking) locBits.push("매장 전용 주차장은 없습니다.");
+    if (locBits.length) lines.push(`[위치 및 주차]\n${locBits.join(" ")}`);
 
-    const curDescLen = smartPlaceCharCount(String(p.description || "").replace(/\s+/g, " ").trim()); // 상세 진단의 ‘소개글 분량’과 같은 기준(줄바꿈·연속 공백 1칸)
-    const curRoadLen = smartPlaceCharCount(String(p.roadText || ""));
-    const introNote = `현재 플레이스 소개글은 ${curDescLen}자${curDescLen > 600 ? " (600자 제한 초과)" : ""}입니다. 이 완성본은 ${smartPlaceCharCount(intro)}자입니다. 스마트플레이스 → 정보 탭 → 소개글(또는 상세 소개 설명)에 붙여넣으세요.`;
-    const roadNote = `현재 오시는 길 등록 내용은 ${curRoadLen}자입니다. 이 완성본은 ${smartPlaceCharCount(road)}자입니다. 스마트플레이스 → 정보 탭 → 오시는 길에 붙여넣으세요.`;
+    // 영업 · 예약
+    const bizBits = [];
+    if (ctx.hours) bizBits.push(`영업시간 ${ctx.hours}`);
+    if (p.bookingUrl) bizBits.push("예약: 네이버 예약");
+    if (ctx.tel) bizBits.push(`문의: ${ctx.tel}`);
+    if (bizBits.length) lines.push(`[영업, 예약]\n${bizBits.join(", ")}`);
 
-    items.push({ id: "intro", title: "② 소개글 완성본 (소개글 · 상세 소개 설명 600자 제한 겸용)", kind: "text", text: intro, limit: 600, note: introNote, patch: { description: intro } });
-    items.push({ id: "road", title: "③ 오시는 길 완성본", kind: "text", text: road, limit: null, note: roadNote, patch: { roadText: road } });
-    items.push({ id: "promo", title: "④ 홍보문구 (50자 제한)", kind: "text", text: promo, limit: 50, note: "스마트플레이스 → 정보 탭 → 홍보문구에 붙여넣으세요. 50자 제한입니다.", patch: null });
-    items.push({ id: "title", title: "⑤ 상세 소개 제목 (40자 제한)", kind: "text", text: title, limit: 40, note: "스마트플레이스 상세 소개 제목 칸에 붙여넣으세요. 40자 제한입니다.", patch: null });
-    items.push({ id: "desc", title: "⑤ 상세 소개 설명 (600자 제한 · ②와 같은 문구)", kind: "text", text: intro, limit: 600, note: "상세 소개 ‘설명’ 칸에는 ② 소개글 완성본과 같은 문구를 그대로 넣습니다. 600자 제한입니다.", patch: { description: intro } });
+    // 마무리 — 인근 지역 + 서비스
+    const regs = prof.regions.slice(0, 4);
+    const svcNames = prof.comboServices.slice(0, 3);
+    if (regs.length && svcNames.length) {
+      lines.push(`${regs.join(", ")} 인근에서 ${svcNames.join(", ")}을 찾고 계시다면 ${ctx.name || r0}에 편하게 방문해 주세요.`);
+    }
 
-    return { ctx, kwPlan, items };
+    let text = lines.filter(Boolean).join("\n\n");
+    text = sanitizeSmartPlaceText(text);
+    return fitText(text, 2000);
+  }
+
+  // 더 자세히 소개하고 싶다면? 설명 (최대 600자) — 짧게 압축한 소개
+  function buildDetailShortCopy(p, ctx) {
+    const prof = ctx.prof;
+    const lines = [];
+    const dist = [prof.district, prof.neighborhood].filter(Boolean).join(" ");
+    const catText = prof.categories.join(", ");
+    const openBits = [];
+    if (dist && catText) openBits.push(`${dist} ${catText} ${ctx.name}입니다.`);
+    else if (ctx.name) openBits.push(`${ctx.name}입니다.`);
+    const svcList = prof.comboServices.slice(0, 3).filter(Boolean);
+    if (svcList.length) openBits.push(`${svcList.join(", ")}을 운영합니다.`);
+    if (prof.strongPoints.length) openBits.push(`방문자 리뷰에서 '${prof.strongPoints[0]}' 평가를 가장 많이 받았습니다.`);
+    if (ctx.hours) openBits.push(`영업시간은 ${ctx.hours}입니다.`);
+    lines.push(openBits.join(" "));
+
+    const menus = prof.menus.slice(0, 3);
+    if (menus.length) {
+      const menuText = menus
+        .map((m) => `${String((m && m.name) || "").replace(/\|/g, " ").replace(/\s+/g, " ").trim()}${m && m.price ? ` ${m.price}` : ""}`)
+        .filter((x) => x.trim());
+      if (menuText.length) lines.push(`대표 메뉴: ${menuText.join(", ")}`);
+    }
+    const locBits = [];
+    const roadPart = [ctx.roadLine, ctx.jibunLine ? `(${ctx.jibunLine})` : ""].filter(Boolean).join(" ");
+    if (roadPart) locBits.push(roadPart);
+    if (ctx.landmark) locBits.push(ctx.landmark.replace(/[.]$/, ""));
+    if (ctx.stationExit && ctx.stationMin) locBits.push(`${ctx.stationExit} 도보 약 ${ctx.stationMin}분${ctx.stationKm ? `(${ctx.stationKm})` : ""}`);
+    if (ctx.parkingName) locBits.push(`${ctx.parkingName}${ctx.parkingMin ? ` 도보 약 ${ctx.parkingMin}분` : ""}`);
+    if (locBits.length) lines.push(`위치: ${locBits.join(", ")}.`);
+    if (p.bookingUrl || ctx.tel) lines.push(`${p.bookingUrl ? "예약: 네이버 예약" : ""}${p.bookingUrl && ctx.tel ? ", " : ""}${ctx.tel ? `문의: ${ctx.tel}` : ""}`);
+    let text = lines.filter(Boolean).join("\n");
+    text = sanitizeSmartPlaceText(text);
+    return fitText(text, 600);
+  }
+
+  // 홍보문구 (최소 7자 · 최대 50자)
+  function buildPromoCopy(p, ctx) {
+    const prof = ctx.prof;
+    const r0 = prof.regions[0] || prof.regions[1] || "";
+    const svc = prof.comboServices[0] || prof.categories[0] || "";
+    const parts = [];
+    if (r0 && svc) parts.push(`${r0} ${svc}`);
+    else if (svc) parts.push(svc);
+    const extraSvc = prof.comboServices.filter((s) => normText(s) !== normText(svc)).slice(0, 2);
+    if (extraSvc.length) parts.push(extraSvc.join(", "));
+    const tags = [];
+    if (prof.hasReservation) tags.push("예약제");
+    if (prof.parkingFree) tags.push("무료주차");
+    else if (ctx.parkingName) tags.push(`${ctx.parkingName}${ctx.parkingMin ? ` 도보 ${ctx.parkingMin}분` : ""}`);
+    if (prof.hasWeekend) tags.push("주말 영업");
+    if (p.visitorScore != null) tags.push(`평점 ${Number(p.visitorScore).toFixed(2)}`);
+    tags.forEach((t) => parts.push(t));
+
+    let out = "";
+    parts.forEach((part) => {
+      const next = out ? `${out}, ${part}` : part;
+      if (smartPlaceCharCount(next) <= 50) out = next;
+      else if (!out) out = fitText(part, 50);
+    });
+    if (smartPlaceCharCount(out) < 7 && ctx.name) {
+      const next = out ? `${out} ${ctx.name}` : ctx.name;
+      out = smartPlaceCharCount(next) <= 50 ? next : fitText(next, 50);
+    }
+    out = sanitizeSmartPlaceText(out).replace(/, (?=[^ ]*$)/, ", ");
+    return fitText(out, 50);
+  }
+
+  // 더 자세히 소개하고 싶다면? 제목 (최소 3자 · 최대 40자)
+  function buildDetailTitleCopy(p, ctx) {
+    const prof = ctx.prof;
+    const r0 = prof.regions[0] || prof.regions[1] || "";
+    const svc1 = prof.comboServices[0] || prof.categories[0] || "";
+    const svc2 = prof.comboServices[1] || "";
+    const name = ctx.name || "";
+    const cands = [
+      [r0, svc1, svc2, name].filter(Boolean).join(" "),
+      [r0, svc1, name].filter(Boolean).join(" "),
+      [r0, svc1, svc2].filter(Boolean).join(" "),
+      [r0, svc1].filter(Boolean).join(" "),
+      name,
+    ].map((s) => s.replace(/\s+/g, " ").trim());
+    let pick = cands.find((s) => s && smartPlaceCharCount(s) <= 40);
+    if (!pick) pick = fitText(cands[cands.length - 1] || svc1 || name, 40);
+    pick = sanitizeSmartPlaceText(pick);
+    if (smartPlaceCharCount(pick) < 3 && name) pick = sanitizeSmartPlaceText(fitText(name, 40));
+    return pick;
+  }
+
+  // 찾아오는 길 설명이 필요하신가요? (최대 400자)
+  function buildRoadCopy(p, ctx) {
+    const prof = ctx.prof;
+    const bits = [];
+    const addrPart = [ctx.roadLine, ctx.name].filter(Boolean).join(" ");
+    if (addrPart) bits.push(addrPart);
+    if (ctx.landmark) bits.push(ctx.landmark.replace(/[.]$/, "") + ".");
+    if (ctx.stationExit && ctx.stationMin) bits.push(`${ctx.stationExit}에서 도보 약 ${ctx.stationMin}분${ctx.stationKm ? `(${ctx.stationKm})` : ""} 거리입니다.`);
+    if (ctx.landmarkPlace && ctx.landmarkMin) bits.push(`${ctx.landmarkPlace}에서 도보 약 ${ctx.landmarkMin}분 거리입니다.`);
+    (ctx.directionLines || []).slice(0, 5).forEach((ln) => bits.push(/[.!?]$/.test(ln) ? ln : ln + "."));
+    const regs = prof.regions.slice(0, 4);
+    const svcs = prof.comboServices.slice(1, 4).length ? prof.comboServices.slice(1, 4) : prof.comboServices.slice(0, 3);
+    if (regs.length && svcs.length) bits.push(`${regs.join(", ")} 인근에서 ${svcs.join(", ")}을 찾고 계시다면 편하게 방문해 주세요.`);
+    if (p.bookingUrl) bits.push("예약 및 문의는 네이버 예약으로 이용해 주세요.");
+    else if (ctx.tel) bits.push(`예약 및 문의는 전화(${ctx.tel})로 해 주세요.`);
+    let text = sanitizeSmartPlaceText(bits.join(" "));
+    return fitText(text, 400);
+  }
+
+  // 주차 위치 등 상세 안내 (최대 400자)
+  function buildParkingCopy(p, ctx) {
+    const prof = ctx.prof;
+    const head = [];
+    if (prof.parkingFree) head.push("주차 가능(매장 이용 시 무료)");
+    else if (ctx.parkingAvailable) head.push("주차 가능");
+    if (ctx.noDedicatedParking) head.push("매장 전용 주차장 없음");
+    if (ctx.parkingName) head.push(`가까운 주차장: ${ctx.parkingName}${ctx.parkingAddr ? `(${ctx.parkingAddr})` : ""}${ctx.parkingMin ? ` 도보 약 ${ctx.parkingMin}분` : ""}`);
+    if (prof.nearbyParking && !ctx.parkingName) head.push("주변 주차장 이용 가능");
+    const lines = [];
+    if (head.length) lines.push(head.join(", ") + ".");
+    (ctx.parkingSentences || []).forEach((s) => {
+      const line = /[.!?]$/.test(s) ? s : s + ".";
+      if (!lines.some((x) => normText(x) === normText(line))) lines.push(line);
+    });
+    if (!lines.length) lines.push("매장 전용 주차장은 없습니다. 가까운 공영주차장을 이용해 주시면 됩니다.");
+    let text = sanitizeSmartPlaceText(lines.join("\n"));
+    return fitText(text, 400);
+  }
+
+  // 완성 문구 7종 — 실제 스마트플레이스 입력 항목 이름·글자 수 제한과 1:1로 맞춘다.
+  function buildSmartPlaceCopy(place) {
+    const p = place || {};
+    const prof = buildPlaceProfile(p);
+    const ctx = buildPlaceCopyContext(p, prof);
+    const kwPlan = buildKeywordReplacePlan(p);
+    const items = [];
+
+    const genericNote = kwPlan.hasGeneric
+      ? `현재 대표 키워드의 일반명(${kwPlan.generic.map((k) => "'" + k + "'").join(", ")})을 지역+서비스 조합으로 바꾼 5개입니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요.`
+      : kwPlan.isEmpty
+        ? "플레이스 대표 키워드가 비어 있어 지역+서비스 조합 5개를 제안합니다. 스마트플레이스 → 정보 탭 → 대표 키워드에 한 줄씩 넣어 주세요."
+        : "현재 대표 키워드가 모두 지역+서비스 조합이에요. 그대로 유지하면 됩니다.";
+    items.push({
+      id: "keywords",
+      title: "대표 키워드",
+      kind: "keywords",
+      text: kwPlan.basic.join("\n"),
+      countLimit: 5,
+      min: null,
+      max: null,
+      note: genericNote,
+      patch: { keywordList: kwPlan.basic },
+    });
+
+    const detail = buildDetailCopy(p, ctx);
+    const promo = buildPromoCopy(p, ctx);
+    const detailTitle = buildDetailTitleCopy(p, ctx);
+    const detailDesc = buildDetailShortCopy(p, ctx);
+    const road = buildRoadCopy(p, ctx);
+    const parking = buildParkingCopy(p, ctx);
+
+    items.push({
+      id: "promo",
+      title: "홍보문구",
+      kind: "text",
+      text: promo,
+      min: 7,
+      max: 50,
+      note: "스마트플레이스 → 정보 탭 → 홍보문구에 붙여넣으세요. 최소 7자 ~ 최대 50자입니다.",
+      patch: null,
+    });
+    items.push({
+      id: "detail",
+      title: "상세설명",
+      kind: "text",
+      text: detail,
+      min: 20,
+      max: 2000,
+      note: "업체 정보 소개글 칸에 붙여넣으세요. 최소 20자 ~ 최대 2000자입니다.",
+      patch: { description: detail },
+    });
+    items.push({
+      id: "detailTitle",
+      title: "더 자세히 소개하고 싶다면? 제목",
+      kind: "text",
+      text: detailTitle,
+      min: 3,
+      max: 40,
+      note: "스마트플레이스 ‘더 자세히 소개하고 싶다면?’ 제목 칸에 붙여넣으세요. 최소 3자 ~ 최대 40자입니다.",
+      patch: null,
+    });
+    items.push({
+      id: "detailDesc",
+      title: "더 자세히 소개하고 싶다면? 설명",
+      kind: "text",
+      text: detailDesc,
+      min: 4,
+      max: 600,
+      note: "스마트플레이스 ‘더 자세히 소개하고 싶다면?’ 설명 칸에 붙여넣으세요. 최소 4자 ~ 최대 600자입니다.",
+      patch: null,
+    });
+    items.push({
+      id: "road",
+      title: "찾아오는 길 설명이 필요하신가요?",
+      kind: "text",
+      text: road,
+      min: null,
+      max: 400,
+      note: "스마트플레이스 → 정보 탭 → 찾아오는 길 설명에 붙여넣으세요. 최대 400자입니다.",
+      patch: { roadText: road },
+    });
+    items.push({
+      id: "parking",
+      title: "주차 위치 등 상세 안내",
+      kind: "text",
+      text: parking,
+      min: null,
+      max: 400,
+      note: "주차 가능/불가 여부와 주변 공영주차장·오시는 길을 반영했습니다. 최대 400자입니다.",
+      patch: { parkingText: parking },
+    });
+
+    return { ctx, prof, kwPlan, items };
   }
 
   // 완성 문구를 적용한 뒤의 상태를 가정해 실제 SEO 채점 함수로 점수를 다시 계산한다.
@@ -1443,6 +2166,16 @@
     if (!c) return null;
     const it = (c.items || []).find((x) => x.label === label);
     return it ? !!it.ok : null;
+  }
+
+  function containsPrivateInfo(text, place) {
+    const pid = String((place && place.id) || state.placeId || "");
+    const s = String(text || "");
+    if (pid && s.indexOf(pid) >= 0) return true;
+    if (/\d{9,}/.test(s)) return true;
+    if (/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(s)) return true;
+    if (PRIVATE_NAME_GUARD.some((nm) => s.includes(nm))) return true;
+    return false;
   }
 
   function renderSeoCopyCard() {
@@ -1470,9 +2203,10 @@
       const bad = findDisallowedChars(text);
       const len = smartPlaceCharCount(text);
       const kwCount = it.kind === "keywords" ? text.split("\n").filter(Boolean).length : null;
-      const overLimit = it.limit != null && len > it.limit;
+      const overMax = it.max != null && len > it.max;
+      const belowMin = it.min != null && len < it.min;
       const overCount = it.countLimit != null && kwCount != null && kwCount > it.countLimit;
-      const hasId = text.indexOf(STORE.id) >= 0;
+      const hasId = containsPrivateInfo(text, p);
       let sim = null, after = null, delta = null;
       if (it.patch) {
         sim = simulateDiagnosisWith(it.patch);
@@ -1482,28 +2216,28 @@
         }
       }
       let note = it.note || "";
-      const combining = diagnosisItemOk(sim, "cat2", "지역+시술 결합 표현");
-      if ((it.id === "intro" || it.id === "desc") && combining === false) {
-        note += ` 이 문구에는 ‘지역+시술 결합 표현’(예: ${copy.ctx.neighborhood}네일처럼 붙여 쓴 형태)이 없어 그 항목은 그대로 남아요. 첫 문장에 한 번 넣으면 보완됩니다.`;
+      const combining = diagnosisItemOk(sim, "cat2", "지역+서비스 결합 표현");
+      if ((it.id === "detail" || it.id === "detailDesc") && combining === false) {
+        note += ` 이 문구에는 '지역+서비스 결합 표현'(예: ${(copy.prof.regions[0] || "")}${copy.prof.primaryService || ""})이 없어 그 항목은 그대로 남아요. 첫 문장에 한 번 넣으면 보완됩니다.`;
       }
-      return Object.assign({}, it, { text, bad, len, count: kwCount, over: overLimit || overCount, hasId, sim, after, delta, note });
+      return Object.assign({}, it, { text, bad, len, count: kwCount, over: overMax || belowMin || overCount, overMax, belowMin, overCount, hasId, sim, after, delta, note });
     });
 
-    let disallowedTotal = 0, overTotal = 0, idTotal = 0;
+    let disallowedTotal = 0, limitBadTotal = 0, idTotal = 0;
     rows.forEach((r) => {
       disallowedTotal += r.bad.length;
-      if (r.over) overTotal++;
+      if (r.over) limitBadTotal++;
       if (r.hasId) idTotal++;
     });
-    const okAll = disallowedTotal === 0 && overTotal === 0 && idTotal === 0;
+    const okAll = disallowedTotal === 0 && limitBadTotal === 0 && idTotal === 0;
     if (badge) {
-      badge.textContent = okAll ? "허용문자 OK · 비허용 0건" : `비허용 ${disallowedTotal}건 · 제한 초과 ${overTotal}건`;
+      badge.textContent = okAll ? "허용문자 OK · 비허용 0건" : `비허용 ${disallowedTotal}건 · 제한 위반 ${limitBadTotal}건`;
       badge.className = `badge ${okAll ? "b-ok" : "b-bad"}`;
     }
 
-    // 모두 적용(기본형 키워드 + 소개글 + 오시는 길) 시 실제 점수 재계산
+    // 모두 적용(대표 키워드 + 상세설명 + 찾아오는 길 + 주차 안내) 시 실제 점수 재계산
     const combined = {};
-    ["kw-basic", "intro", "road"].forEach((id) => {
+    ["keywords", "detail", "road", "parking"].forEach((id) => {
       const r = rows.find((x) => x.id === id);
       if (r && r.patch) Object.assign(combined, r.patch);
     });
@@ -1512,7 +2246,7 @@
     const allDelta = allAfter != null ? allAfter - base : null;
     if (summary) {
       const dTxt = allDelta == null ? "" : allDelta > 0 ? ` (+${allDelta}점)` : allDelta < 0 ? ` (${allDelta}점)` : " (변화 없음)";
-      summary.innerHTML = `<div>현재 <b>${base}점</b> → 완성 문구 모두 적용 시 <b>${allAfter != null ? allAfter + "점" : "–"}</b>${dTxt} <span class="sf">· 자체 추정 · ① 기본형 기준</span></div><div class="sf">실측 기준: 대표 키워드 ${copy.kwPlan.kwList.length}개 · 메뉴 ${(p.menus || []).length}개 · 영업시간 ${esc(copy.ctx.hours)} · 주소 ${esc(copy.ctx.roadLine)}</div>`;
+      summary.innerHTML = `<div>현재 <b>${base}점</b> → 완성 문구 모두 적용 시 <b>${allAfter != null ? allAfter + "점" : "–"}</b>${dTxt} <span class="sf">· 자체 추정 · 대표 키워드 기본형 기준</span></div><div class="sf">실측 기준: 대표 키워드 ${copy.kwPlan.kwList.length}개 · 메뉴 ${(p.menus || []).length}개 · ${copy.ctx.hours ? `영업시간 ${esc(copy.ctx.hours)} · ` : ""}주소 ${esc(copy.ctx.roadLine || "–")}</div>`;
     }
 
     box.innerHTML = rows
@@ -1528,15 +2262,17 @@
         let lenBadge;
         if (r.kind === "keywords") {
           lenBadge = `<span class="badge ${r.over ? "b-bad" : "b-ok"}">키워드 ${r.count}/${r.countLimit}개 · ${r.len}자</span>`;
-        } else if (r.limit != null) {
-          lenBadge = `<span class="badge ${r.over ? "b-bad" : "b-ok"}">${r.len}/${r.limit}자</span>`;
+        } else if (r.max != null) {
+          const rangeTxt = r.min != null ? `최소 ${r.min}자 ~ 최대 ${r.max}자` : `최대 ${r.max}자`;
+          const stateTxt = r.overMax ? "최대 초과" : r.belowMin ? `최소 ${r.min}자 미달` : "✓";
+          lenBadge = `<span class="badge ${r.over ? "b-bad" : "b-ok"}">${r.len}/${r.max}자 · ${rangeTxt} ${stateTxt}</span>`;
         } else {
           lenBadge = `<span class="badge b-idle">${r.len}자</span>`;
         }
         const allowedBadge = r.bad.length
           ? `<span class="badge b-bad">비허용 ${r.bad.reduce((a, x) => a + x.count, 0)}건 (${r.bad.map((x) => esc(x.ch) + " " + x.code).join(", ")})</span>`
           : `<span class="badge b-ok">허용문자 OK</span>`;
-        const idBadge = r.hasId ? `<span class="badge b-bad">플레이스 ID 포함</span>` : "";
+        const idBadge = r.hasId ? `<span class="badge b-bad">플레이스 ID·개인정보 포함</span>` : "";
         const body =
           r.kind === "keywords"
             ? `<div class="chip-row">${r.text.split("\n").filter(Boolean).map((k) => `<span class="seo-kw-chip">${esc(k)}</span>`).join("")}</div>`
@@ -1563,23 +2299,49 @@
     });
 
     if (audit) {
-      audit.textContent = `자동 검증 — 복사 문구 ${rows.length}종: 비허용 문자 ${disallowedTotal}건 · 글자수 제한 초과 ${overTotal}건 · 플레이스 ID 노출 ${idTotal}건 · ${rows.map((r) => `${r.id} ${r.len}자`).join(" · ")}`;
+      audit.textContent = `자동 검증 — 복사 문구 ${rows.length}종: 비허용 문자 ${disallowedTotal}건 · 글자수 최소~최대 제한 위반 ${limitBadTotal}건 · 플레이스 ID·개인정보 노출 ${idTotal}건 · ${rows.map((r) => `${r.id} ${r.len}자`).join(" · ")}`;
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // SEO 진단 100점 — 조회된 매장의 지역·업종·서비스 단어로 업종 맞춤 채점
+  // ---------------------------------------------------------------------------
   function computeDiagnosis(place, feeds) {
     if (!place) return null;
+    const prof = buildPlaceProfile(place);
     const desc = place.description || "";
     const road = place.roadText || "";
+    const park = place.parkingText || "";
     const nDesc = normText(desc);
     const nRoad = normText(road);
+    const nAllRoad = normText(road + " " + park);
+    const regions = prof.regions;
+    const svcTerms = prof.serviceTerms;
     const cats = [];
 
+    const regionHitsIn = (ntext) => regions.filter((r) => ntext.includes(normText(r)));
+    const kwHasRegion = (kw) => profileKeywordHasRegion(prof, kw);
+    const kwHasService = (kw) => profileKeywordHasService(prof, kw);
+    const suggestReplacement = (existingList) => {
+      const taken = existingList.map((k) => normText(k));
+      const prof2 = prof;
+      const svc = prof2.comboServices[0] || prof2.categories[0] || "";
+      if (!svc) return [];
+      const out = [];
+      prof2.regions.forEach((r) => {
+        if (out.length >= 2) return;
+        const k = `${r} ${svc}`;
+        if (!taken.includes(normText(k)) && !out.some((x) => normText(x) === normText(k))) out.push(k);
+      });
+      return out.slice(0, 2);
+    };
+
     // ---------- cat1: 대표 키워드 5개 적합도 (25) ----------
-    // 지역+시술 조합 5점 · 지역만 3점 · 일반명(지역 없음) 2점 · 기타 1점
     const kwList = (place.keywordList || []).slice(0, 5);
     let c1 = 0;
     const c1Items = [];
+    const exampleR = regions[0] || "";
+    const exampleS = prof.comboServices[0] || prof.categories[0] || "서비스";
     for (let i = 0; i < 5; i++) {
       const kw = kwList[i];
       if (!kw) {
@@ -1587,47 +2349,47 @@
           label: `대표 키워드 슬롯 ${i + 1}`,
           ok: false,
           note: "비어 있음 · 플레이스 정보 탭에서 추가 필요",
-          fix: "플레이스 정보 탭의 대표 키워드를 5개 모두 채워 주세요. ‘지역+시술’ 조합이 가장 좋아요.",
+          fix: "플레이스 정보 탭의 대표 키워드를 5개 모두 채워 주세요. '지역+서비스' 조합이 가장 좋아요.",
           effort: "5분",
           quick: true,
           where: "스마트플레이스 → 정보 탭 → 대표 키워드",
         });
         continue;
       }
-      const nk = normText(kw);
-      const hasRegion = REGION_WORDS.some((r) => nk.includes(r));
-      const hasService = SERVICE_WORDS.some((s) => nk.includes(s));
+      const hasReg = kwHasRegion(kw);
+      const hasSvc = kwHasService(kw);
       let pts = 1;
       let type = "기타";
       let ok = false;
-      if (hasRegion && hasService) {
+      if (hasReg && hasSvc) {
         pts = 5;
-        type = "지역+시술 조합";
+        type = "지역+서비스 조합";
         ok = true;
-      } else if (hasService) {
+      } else if (hasSvc) {
         pts = 2;
         type = "일반명(지역 없음)";
-      } else if (hasRegion) {
+      } else if (hasReg) {
         pts = 3;
-        type = "지역만(시술 없음)";
+        type = "지역만(서비스 없음)";
       }
       c1 += pts;
+      const nk = normText(kw);
       const where = [];
       if (nDesc.includes(nk)) where.push("소개글");
-      else if (hasRegion && hasService && REGION_WORDS.some((r) => nDesc.includes(r)) && SERVICE_WORDS.some((s) => nDesc.includes(s))) where.push("소개글(지역·시술어)");
-      if (nRoad.includes(nk)) where.push("오시는 길");
-      else if (hasRegion && REGION_WORDS.some((r) => nRoad.includes(r))) where.push("오시는 길(지역어)");
+      else if (hasReg && hasSvc && regionHitsIn(nDesc).length && svcTerms.some((s) => nDesc.includes(normText(s)))) where.push("소개글(지역·서비스어)");
+      if (nAllRoad.includes(nk)) where.push("오시는 길");
+      else if (hasReg && regionHitsIn(nAllRoad).length) where.push("오시는 길(지역어)");
       if (normText(place.name).includes(nk)) where.push("상호");
 
       let fix = null;
       let effort = null;
       if (!ok) {
-        const rec = suggestReplacementKeyword(kwList);
-        const recText = rec.length ? rec.map((r) => `‘${r}’`).join(" 또는 ") : "지역+시술 조합";
-        if (hasService && !hasRegion) {
-          fix = `‘${kw}’ 키워드는 지역이 없는 일반명이라 검색 범위가 넓어 경쟁이 불리해요. → ${recText} 같은 지역+시술 조합으로 교체 추천`;
+        const rec = suggestReplacement(kwList);
+        const recText = rec.length ? rec.map((r) => `'${r}'`).join(" 또는 ") : `'${exampleR} ${exampleS}'`;
+        if (hasSvc && !hasReg) {
+          fix = `'${kw}' 키워드는 지역이 없는 일반명이라 검색 범위가 넓어 경쟁이 불리해요. → ${recText} 같은 지역+서비스 조합으로 교체 추천`;
         } else {
-          fix = `‘${kw}’ 키워드에는 시술 단어가 없어요. → ${recText}처럼 시술명을 붙인 조합으로 교체 추천`;
+          fix = `'${kw}' 키워드에는 업종·서비스 단어가 없어요. → ${recText}처럼 서비스명을 붙인 조합으로 교체 추천`;
         }
         effort = "5분";
       }
@@ -1653,89 +2415,112 @@
       label: "소개글 분량",
       ok: a >= 3,
       note: `${dl}자 · 권장 150자 이상(300자 이상이면 만점)`,
-      fix: a < 3 ? "소개글을 150자 이상으로, 시술 종류·특징·찾아오시는 길 순서로 정리해 주세요." : null,
+      fix: a < 3 ? "소개글을 150자 이상으로, 주요 서비스·특징·찾아오시는 길 순서로 정리해 주세요." : null,
       effort: a < 3 ? "10분" : null,
       quick: a < 3,
       where: a < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
     });
 
-    const regionHits = REGION_WORDS.filter((r) => nDesc.includes(r));
+    const regionHits = regionHitsIn(nDesc);
     const b = regionHits.length >= 3 ? 4 : regionHits.length === 2 ? 3 : regionHits.length === 1 ? 1 : 0;
     c2 += b;
     c2Items.push({
       label: "소개글 지역 키워드",
       ok: b >= 3,
       note: regionHits.length ? `${regionHits.join(" · ")} (${regionHits.length}개 · 3개 이상이면 만점)` : "없음",
-      fix: b < 3 ? "소개글에 독산동·금천구·독산역·가산동·시흥동 중 3개 이상을 자연스럽게 넣어 주세요." : null,
+      fix: b < 3 ? `소개글에 ${regions.slice(0, 5).join(", ") || "지역명"} 중 3개 이상을 자연스럽게 넣어 주세요.` : null,
       effort: b < 3 ? "10분" : null,
       quick: b < 3,
       where: b < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
     });
 
-    const serviceHits = NICHE_SERVICES.filter((s) => nDesc.includes(s));
+    // 서비스 키워드 — 긴 단어부터 겹치지 않게 세어 서로 다른 서비스 종류 수를 본다
+    const sortedSvc = svcTerms.slice().sort((x, y) => normText(y).length - normText(x).length);
+    let restForSvc = nDesc;
+    const serviceHits = [];
+    sortedSvc.forEach((s) => {
+      const ns = normText(s);
+      if (ns.length < 2) return;
+      if (restForSvc.includes(ns)) {
+        serviceHits.push(s);
+        restForSvc = restForSvc.split(ns).join(" ");
+      }
+    });
     const c = Math.min(3, serviceHits.length);
     c2 += c;
-    const missingSvc = NICHE_SERVICES.filter((s) => !serviceHits.includes(s) && s !== "네일샵" && s !== "속눈썹");
+    const svcExamples = (prof.comboServices.length ? prof.comboServices : prof.categories).slice(0, 4).join(", ");
     c2Items.push({
-      label: "소개글 시술 키워드",
+      label: "소개글 서비스 키워드",
       ok: c >= 3,
-      note: serviceHits.length
-        ? `${serviceHits.join(" · ")} (${serviceHits.length}개 · 3개 이상이면 만점)` + (missingSvc.length ? ` · 언급 없음: ${missingSvc.join(", ")}` : "")
-        : "없음",
-      fix: c < 3 ? "젤네일·페디큐어·웨딩네일·속눈썹연장 중 실제로 하는 시술을 소개글에 적어 주세요." : null,
+      note: serviceHits.length ? `${serviceHits.slice(0, 5).join(" · ")} (${serviceHits.length}개 · 3개 이상이면 만점)` : "없음",
+      fix: c < 3 ? `실제로 하는 서비스·메뉴(${svcExamples || "대표 서비스"})를 소개글에 적어 주세요.` : null,
       effort: c < 3 ? "10분" : null,
       quick: c < 3,
       where: c < 3 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
     });
 
-    const combinedHits = ["독산동네일", "금천구네일", "시흥동네일", "독산역네일", "가산동네일", "가산네일"].filter((x) => nDesc.includes(x));
+    // 지역+서비스 결합 표현(붙여 쓴 형태)
+    const combinedHits = [];
+    regions.slice(0, 5).forEach((r) => {
+      const nr = normText(r);
+      svcTerms.slice(0, 24).forEach((s) => {
+        const ns = normText(s);
+        if (ns.length < 2 || ns.length > 8) return;
+        const comb = nr + ns;
+        if (nDesc.includes(comb) && !combinedHits.some((x) => x.comb === comb)) combinedHits.push({ comb, region: r, svc: s });
+      });
+    });
     const comb = combinedHits.length ? 2 : 0;
     c2 += comb;
     c2Items.push({
-      label: "지역+시술 결합 표현",
+      label: "지역+서비스 결합 표현",
       ok: comb > 0,
-      note: combinedHits.length ? `소개글에 ‘${combinedHits[0]}’ 형태 포함` : "‘독산동 네일’처럼 붙여 쓴 표현 없음",
-      fix: comb === 0 ? "소개글 첫 문단에 ‘독산동 네일샵 그린네일’처럼 지역+시술을 붙여 쓴 표현을 한 번 넣어 주세요." : null,
+      note: combinedHits.length ? `소개글에 '${combinedHits[0].comb}' 형태 포함` : `'${exampleR}${exampleS}'처럼 붙여 쓴 표현 없음`,
+      fix: comb === 0 ? `소개글 첫 문단에 '${exampleR}${exampleS}'처럼 지역+서비스를 붙여 쓴 표현을 한 번 넣어 주세요.` : null,
       effort: comb === 0 ? "5분" : null,
       quick: comb === 0,
       where: comb === 0 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
     });
 
-    const regionOcc = REGION_WORDS.reduce((s, r) => s + countOcc(nDesc, r), 0);
     let restDesc = nDesc;
     let serviceOcc = 0;
-    ["웨딩네일", "젤네일", "페디큐어", "패디큐어", "페디", "속눈썹", "네일샵", "네일아트", "네일"].forEach((w) => {
-      const k = countOcc(restDesc, w);
-      serviceOcc += k;
-      if (k) restDesc = restDesc.split(w).join(" ");
+    sortedSvc.forEach((s) => {
+      const ns = normText(s);
+      if (ns.length < 2) return;
+      const k = countOcc(restDesc, ns);
+      if (k) {
+        serviceOcc += k;
+        restDesc = restDesc.split(ns).join(" ");
+      }
     });
+    const regionOcc = regions.reduce((sum, r) => sum + countOcc(nDesc, normText(r)), 0);
     const dens = dl > 0 ? ((regionOcc + serviceOcc) / dl) * 100 : 0;
     const densPts = dl === 0 ? 0 : dens >= 1 && dens <= 5 ? 2 : dens < 0.5 ? 0 : 1;
     c2 += densPts;
     c2Items.push({
       label: "소개글 키워드 밀도",
       ok: densPts >= 2,
-      note: `${dens.toFixed(1)}회/100자 (지역 ${regionOcc}회 · 시술 ${serviceOcc}회) · 권장 1~5회`,
-      fix: densPts < 2 ? (dens > 5 ? "같은 키워드가 너무 자주 반복돼 광고성 문구로 보일 수 있어요. 문장을 자연스럽게 다듬어 주세요." : "지역·시술 키워드가 부족해요. 첫 문단과 마지막 문단에 한 번씩 자연스럽게 넣어 주세요.") : null,
+      note: `${dens.toFixed(1)}회/100자 (지역 ${regionOcc}회 · 서비스 ${serviceOcc}회) · 권장 1~5회`,
+      fix: densPts < 2 ? (dens > 5 ? "같은 키워드가 너무 자주 반복돼 광고성 문구로 보일 수 있어요. 문장을 자연스럽게 다듬어 주세요." : "지역·서비스 키워드가 부족해요. 첫 문단과 마지막 문단에 한 번씩 자연스럽게 넣어 주세요.") : null,
       effort: densPts < 2 ? "10분" : null,
       quick: densPts < 2,
       where: densPts < 2 ? "스마트플레이스 → 정보 탭 → 소개글" : null,
     });
 
-    const roadRegion = REGION_WORDS.some((r) => nRoad.includes(r));
-    const roadLandmark = ["도보", "역", "출구", "맞은편", "옆"].some((x) => nRoad.includes(x));
+    const roadRegion = prof.regionStems.some((r) => r && nAllRoad.includes(normText(r)));
+    const roadLandmark = ["도보", "역", "출구", "맞은편", "옆", "건너편", "앞", "층", "건물"].some((x) => nAllRoad.includes(x));
     const d = roadRegion && roadLandmark ? 3 : roadRegion || roadLandmark ? 1 : 0;
     c2 += d;
     c2Items.push({
       label: "오시는 길 지역·랜드마크",
       ok: d >= 3,
-      note: road ? `${roadRegion ? "지역 ✓" : "지역 ✗"} · ${roadLandmark ? "도보/랜드마크 ✓" : "도보/랜드마크 ✗"}` : "오시는 길 정보 없음",
-      fix: d < 3 ? "오시는 길에 ‘독산동 OO 도보 N분 · OO 맞은편’처럼 지역명과 랜드마크를 함께 적어 주세요." : null,
+      note: road || park ? `${roadRegion ? "지역 ✓" : "지역 ✗"} · ${roadLandmark ? "도보/랜드마크 ✓" : "도보/랜드마크 ✗"}` : "오시는 길 정보 없음",
+      fix: d < 3 ? "오시는 길에 '지역명 + 랜드마크 도보 N분'처럼 지역명과 랜드마크를 함께 적어 주세요." : null,
       effort: d < 3 ? "5분" : null,
       quick: d < 3,
-      where: d < 3 ? "스마트플레이스 → 정보 탭 → 오시는 길" : null,
+      where: d < 3 ? "스마트플레이스 → 정보 탭 → 찾아오는 길 설명" : null,
     });
-    const e = nRoad.includes("주차") ? 2 : 0;
+    const e = nAllRoad.includes("주차") ? 2 : 0;
     c2 += e;
     c2Items.push({
       label: "오시는 길 주차 안내",
@@ -1744,7 +2529,7 @@
       fix: e < 2 ? "주차 가능 여부와 주변 공영주차장 이름·도보 거리를 한 줄 넣어 주세요." : null,
       effort: e < 2 ? "5분" : null,
       quick: e < 2,
-      where: e < 2 ? "스마트플레이스 → 정보 탭 → 오시는 길" : null,
+      where: e < 2 ? "스마트플레이스 → 정보 탭 → 주차 위치 등 상세 안내" : null,
     });
     cats.push({ key: "cat2", title: CAT_META.cat2.title, score: c2, max: CAT_META.cat2.max, items: c2Items });
 
@@ -1806,7 +2591,7 @@
     });
     cats.push({ key: "cat3", title: CAT_META.cat3.title, score: c3, max: CAT_META.cat3.max, items: c3Items });
 
-    // ---------- cat4: 메뉴 · 가격표 · 스타일 사진 (20) ----------
+    // ---------- cat4: 메뉴 · 가격표 · 사진 (20) ----------
     let c4 = 0;
     const c4Items = [];
     const menus = place.menus || [];
@@ -1817,7 +2602,7 @@
       label: "메뉴 등록 수",
       ok: m1 >= 4,
       note: `${mn}개 · 권장 5개 이상`,
-      fix: m1 < 4 ? `대표 메뉴가 ${mn}개예요. 원컬러·아트·자석젤·패디·속눈썹연장 중 실제 시술을 5개 이상 등록해 주세요.` : null,
+      fix: m1 < 4 ? `대표 메뉴가 ${mn}개예요. 실제로 판매·제공하는 대표 메뉴·서비스를 5개 이상 등록해 주세요.` : null,
       effort: m1 < 4 ? "10분" : null,
       quick: m1 < 4,
       where: m1 < 4 ? "스마트플레이스 → 메뉴 → 메뉴 편집" : null,
@@ -1841,22 +2626,26 @@
       label: "메뉴 사진",
       ok: m3 >= 3,
       note: mn === 0 ? "메뉴 없음" : menuImgMissing ? "플레이스에서 ‘메뉴 사진 누락’으로 표시됨" : "메뉴 사진 있음",
-      fix: m3 < 3 && mn > 0 ? "대표 메뉴 3개의 시술 사진을 메뉴 사진으로 등록해 주세요(플레이스가 메뉴 사진 누락으로 표시하고 있어요)." : null,
+      fix: m3 < 3 && mn > 0 ? "대표 메뉴 3개의 사진을 메뉴 사진으로 등록해 주세요(플레이스가 메뉴 사진 누락으로 표시하고 있어요)." : null,
       effort: m3 < 3 && mn > 0 ? "10분" : null,
       quick: m3 < 3 && mn > 0,
       where: m3 < 3 && mn > 0 ? "스마트플레이스 → 메뉴 → 메뉴별 사진 등록" : null,
     });
-    const stl = Number(place.stylesTotal || 0);
-    const m4 = stl >= 50 ? 4 : stl >= 20 ? 3 : stl >= 10 ? 2 : stl > 0 ? 1 : 0;
+    const isStyleMetric = Number(place.stylesTotal || 0) > 0;
+    const imgCnt = Number(place.stylesTotal || 0) > 0 ? Number(place.stylesTotal || 0) : Number(place.photoTotal || 0);
+    const imgLabel = isStyleMetric ? "시술 스타일 사진 수" : "사진 수";
+    const m4 = isStyleMetric
+      ? imgCnt >= 50 ? 4 : imgCnt >= 20 ? 3 : imgCnt >= 10 ? 2 : imgCnt > 0 ? 1 : 0
+      : imgCnt >= 150 ? 4 : imgCnt >= 70 ? 3 : imgCnt >= 30 ? 2 : imgCnt > 0 ? 1 : 0;
     c4 += m4;
     c4Items.push({
-      label: "시술 스타일 사진 수",
+      label: imgLabel,
       ok: m4 >= 3,
-      note: `${fmtInt(stl)}장 (${m4}점) · 50장 이상이면 만점`,
-      fix: m4 < 3 ? "시술 직후 사진을 스타일(시술사진)로 꾸준히 올려 주세요. 주 2회 이상이 목표예요." : null,
+      note: `${fmtInt(imgCnt)}장 (${m4}점) · ${isStyleMetric ? "50장" : "70장"} 이상이면 만점`,
+      fix: m4 < 3 ? "대표 사진과 서비스 사진을 꾸준히 올려 주세요. 주 2회 이상이 목표예요." : null,
       effort: m4 < 3 ? "주 1회" : null,
       quick: false,
-      where: m4 < 3 ? "스마트플레이스 → 사진 → 스타일" : null,
+      where: m4 < 3 ? "스마트플레이스 → 사진" : null,
     });
     let photoDays = null;
     if (place.photoDates && place.photoDates.length) {
@@ -1869,10 +2658,10 @@
       label: "최근 사진 업로드",
       ok: m5 >= 2,
       note: photoDays != null ? `${photoDays}일 전 사진 (상단 사진 기준) · 권장 30일 이내` : "최근 사진 확인 불가",
-      fix: m5 < 2 ? "최근 30일 안에 새 시술 사진을 올려 플레이스가 살아 있음을 보여 주세요." : null,
+      fix: m5 < 2 ? "최근 30일 안에 새 사진을 올려 플레이스가 살아 있음을 보여 주세요." : null,
       effort: m5 < 2 ? "10분" : null,
       quick: m5 < 2 && photoDays != null,
-      where: m5 < 2 ? "스마트플레이스 → 사진 → 스타일" : null,
+      where: m5 < 2 ? "스마트플레이스 → 사진" : null,
     });
     const ph = place.photos || {};
     const biz = Number(ph.business || 0);
@@ -1883,7 +2672,7 @@
       label: "업체·리뷰 사진 표본",
       ok: m6 >= 3,
       note: `업체 ${biz} · 리뷰 ${rev} (상단 사진 표본 기준)`,
-      fix: m6 < 3 ? "매장 내부·시술 사진을 업체 사진으로 올리고, 방문자 사진 리뷰를 유도해 주세요." : null,
+      fix: m6 < 3 ? "매장 내부·메뉴 사진을 업체 사진으로 올리고, 방문자 사진 리뷰를 유도해 주세요." : null,
       effort: m6 < 3 ? "10분" : null,
       quick: m6 < 3,
       where: m6 < 3 ? "스마트플레이스 → 사진 → 업체 사진" : null,
@@ -1900,10 +2689,10 @@
       label: "방문자 리뷰 수",
       ok: r1 >= 4,
       note: `${fmtInt(vr)}개 (${r1}점) · 300개 이상이면 만점` + (vr < 300 ? ` · 만점까지 +${fmtInt(300 - vr)}개` : ""),
-      fix: r1 < 4 ? `방문자 리뷰를 150개 이상으로 늘려 보세요(+${fmtInt(Math.max(0, 150 - vr))}개). 시술 후 사진 리뷰 작성을 자연스럽게 안내해 주세요.` : null,
+      fix: r1 < 4 ? `방문자 리뷰를 150개 이상으로 늘려 보세요(+${fmtInt(Math.max(0, 150 - vr))}개). 이용 후 사진 리뷰 작성을 자연스럽게 안내해 주세요.` : null,
       effort: r1 < 4 ? "꾸준히" : null,
       quick: false,
-      where: r1 < 4 ? "시술 후 리뷰 안내" : null,
+      where: r1 < 4 ? "이용 후 리뷰 안내" : null,
     });
     const sc = place.visitorScore == null ? null : Number(place.visitorScore);
     const r2 = sc == null ? 0 : sc >= 4.9 ? 3 : sc >= 4.8 ? 2 : sc >= 4.5 ? 1 : 0;
@@ -1924,7 +2713,7 @@
       label: "블로그 리뷰",
       ok: r3 >= 3,
       note: `${fmtInt(br)}개 (${r3}점) · 30개 이상이면 만점` + (br < 30 ? ` · 만점까지 +${fmtInt(30 - br)}개` : ""),
-      fix: r3 < 3 ? "블로그 후기를 쓰는 고객에게 시술 사진과 함께 플레이스 ‘블로그 리뷰’ 연결을 안내해 보세요." : null,
+      fix: r3 < 3 ? "블로그 후기를 쓰는 고객에게 사진과 함께 플레이스 ‘블로그 리뷰’ 연결을 안내해 보세요." : null,
       effort: r3 < 3 ? "꾸준히" : null,
       quick: false,
       where: r3 < 3 ? "블로그 후기 → 플레이스 연결" : null,
@@ -1938,18 +2727,17 @@
       label: "사진 리뷰 · 작성자",
       ok: r4 >= 2,
       note: `사진 리뷰 ${fmtInt(ir)}(${ratio}%) · 작성자 ${fmtInt(ar)}명 (${r4}점)`,
-      fix: r4 < 2 ? "사진 리뷰를 유도해 플레이스 첫 화면에 시술 사진이 보이게 해 주세요." : null,
+      fix: r4 < 2 ? "사진 리뷰를 유도해 플레이스 첫 화면에 사진이 보이게 해 주세요." : null,
       effort: r4 < 2 ? "꾸준히" : null,
       quick: false,
       where: null,
     });
     cats.push({ key: "cat5", title: CAT_META.cat5.title, score: c5, max: CAT_META.cat5.max, items: c5Items });
 
-    const total = cats.reduce((a, c) => a + c.score, 0);
+    const total = cats.reduce((acc, c) => acc + c.score, 0);
     const grade = total >= 85 ? "매우 좋음" : total >= 70 ? "좋음" : total >= 55 ? "보통" : total >= 40 ? "보완 필요" : "기초 보강";
     const gradeCls = total >= 85 ? "b-ok" : total >= 70 ? "b-key" : total >= 55 ? "b-mid" : total >= 40 ? "b-warn" : "b-bad";
 
-    // 보완 항목 — 점수 손실(cat.max - score)이 큰 순서
     const fixes = [];
     cats.forEach((c) => {
       c.items.forEach((it) => {
@@ -1967,16 +2755,13 @@
         }
       });
     });
-    fixes.sort((a, b) => b.gap - a.gap);
+    fixes.sort((a, b2) => b2.gap - a.gap);
 
-    // 바로 고칠 수 있는 항목(5분 → 10분) / 꾸준히 쌓는 항목
-    const effortRank = (e) => (e === "5분" ? 0 : e === "10분" ? 1 : 2);
-    const quickFixes = fixes
-      .filter((x) => x.quick)
-      .sort((a, b) => effortRank(a.effort) - effortRank(b.effort) || b.gap - a.gap);
+    const effortRank = (ef) => (ef === "5분" ? 0 : ef === "10분" ? 1 : 2);
+    const quickFixes = fixes.filter((x) => x.quick).sort((a, b2) => effortRank(a.effort) - effortRank(b2.effort) || b2.gap - a.gap);
     const steadyFixes = fixes.filter((x) => !x.quick);
 
-    return { total, grade, gradeCls, cats, fixes, quickFixes, steadyFixes };
+    return { total, grade, gradeCls, cats, fixes, quickFixes, steadyFixes, profile: prof };
   }
 
   function renderRing(svgEl, value, max) {
@@ -2094,7 +2879,7 @@
   function renderChkList(containerId, defs, storageKey) {
     const box = $(containerId);
     if (!box) return;
-    const saved = storageGet(storageKey, {}) || {};
+    const saved = storageGetScoped(storageKey, {}) || {};
     box.innerHTML = defs
       .map((d) => {
         const on = !!saved[d.id];
@@ -2106,9 +2891,9 @@
       inp.addEventListener("change", () => {
         const key = inp.getAttribute("data-chk-key");
         const id = inp.getAttribute("data-chk-id");
-        const st = storageGet(key, {}) || {};
+        const st = storageGetScoped(key, {}) || {};
         st[id] = inp.checked;
-        storageSet(key, st);
+        storageSetScoped(key, st);
         renderChkList(containerId, defs, storageKey);
         if (storageKey === LS.seoChecklist) renderSeoChecklistProgress();
       });
@@ -2118,7 +2903,7 @@
   function renderSeoChecklistProgress() {
     const el = $("seoChecklistProgress");
     if (!el) return;
-    const saved = storageGet(LS.seoChecklist, {}) || {};
+    const saved = storageGetScoped(LS.seoChecklist, {}) || {};
     const done = SEO_CHECKLIST.filter((d) => saved[d.id]).length;
     el.textContent = `${done} / ${SEO_CHECKLIST.length} 완료`;
   }
@@ -2141,7 +2926,7 @@
   // 리뷰 추이 (localStorage)
   // ---------------------------------------------------------------------------
   function getReviewHistory() {
-    const a = storageGet(LS.reviewHistory, []);
+    const a = storageGetScoped(LS.reviewHistory, []);
     return Array.isArray(a) ? a : [];
   }
   function maybePushReviewSnapshot(place) {
@@ -2152,7 +2937,7 @@
     const cur = { ts: now, visitor: Number(place.visitorReviews || 0), blog: Number(place.blogReviews || 0), score: place.visitorScore == null ? null : Number(place.visitorScore) };
     if (!last || last.visitor !== cur.visitor || last.blog !== cur.blog || last.score !== cur.score || now - last.ts > 24 * 3600 * 1000) {
       arr.push(cur);
-      storageSet(LS.reviewHistory, arr.slice(-60));
+      storageSetScoped(LS.reviewHistory, arr.slice(-60));
     }
     renderReviewTrend();
   }
@@ -2165,7 +2950,7 @@
     const now = Date.now();
     const p = state.place;
     arr.push({ ts: now, visitor: Number(p.visitorReviews || 0), blog: Number(p.blogReviews || 0), score: p.visitorScore == null ? null : Number(p.visitorScore) });
-    storageSet(LS.reviewHistory, arr.slice(-60));
+    storageSetScoped(LS.reviewHistory, arr.slice(-60));
     renderReviewTrend();
     showToast("현재 리뷰 수치를 기록했어요");
   }
@@ -2225,154 +3010,165 @@
   // ---------------------------------------------------------------------------
   function buildStrengthSummary(p) {
     const pl = p || {};
-    const score = pl.visitorScore != null ? Number(pl.visitorScore).toFixed(2) : "4.98";
-    const vr = fmtInt(pl.visitorReviews != null ? pl.visitorReviews : 205);
-    const stl = fmtInt(pl.stylesTotal != null ? pl.stylesTotal : 54);
-    const hours = pl.hoursSummary || STORE.hours;
-    const addr = pl.roadAddress || STORE.road;
-    const desc = pl.description || "";
-    const onePerson = /1인|1:1/.test(desc) ? "1인샵 1:1 맞춤 시술" : "1:1 맞춤 시술";
-    const lines = [
-      `${onePerson} · 예약 우선제(당일 예약 가능)`,
-      `네이버 방문자 리뷰 ${vr}개 · 평점 ${score} / 5`,
-      `시술 스타일 사진 ${stl}장`,
-      `영업시간 ${hours}`,
-      `위치 ${addr}`,
-    ];
-    return { score, vr, stl, hours, addr, lines };
+    const prof = buildPlaceProfile(pl);
+    const score = pl.visitorScore != null ? Number(pl.visitorScore).toFixed(2) : "–";
+    const vr = fmtInt(pl.visitorReviews != null ? pl.visitorReviews : 0);
+    const img = fmtInt(photoMetric(pl));
+    const hours = pl.hoursSummary || "";
+    const addr = pl.roadAddress || "";
+    const lines = [];
+    if (prof.categories.length) lines.push(`업종: ${prof.categories.join(", ")}`);
+    if (prof.hasReservation) lines.push("예약 가능");
+    if (prof.hasWeekend) lines.push("주말 영업");
+    lines.push(`네이버 방문자 리뷰 ${vr}개 · 평점 ${score} / 5`);
+    lines.push(`${prof.stylesTotal > 0 ? "시술 스타일" : "등록"} 사진 ${img}장`);
+    if (hours) lines.push(`영업시간 ${hours}`);
+    if (addr) lines.push(`위치 ${addr}`);
+    return { score, vr, img, hours, addr, lines, prof };
   }
 
   function buildHelperContent() {
     const p = state.place || {};
     const feeds = state.feeds || {};
-    const addr = p.roadAddress || STORE.road;
-    const hours = p.hoursSummary || STORE.hours;
-    const tel = p.tel || STORE.tel;
+    const prof = buildPlaceProfile(p);
+    const ctx = buildPlaceCopyContext(p, prof);
+    const kwPlan = buildKeywordReplacePlan(p);
+    const name = p.name || "";
+    const addr = p.roadAddress || "";
+    const hours = p.hoursSummary || "";
+    const tel = p.tel || "";
     const strengths = buildStrengthSummary(p);
     const score = strengths.score;
     const vr = strengths.vr;
-    const stl = strengths.stl;
-    const kwList = p.keywordList && p.keywordList.length ? p.keywordList : ["독산동네일", "금천구네일"];
+    const img = strengths.img;
+    const kwList = kwPlan.kwList.length ? kwPlan.kwList : kwPlan.basic;
+    const tagOf = (k) => "#" + String(k || "").replace(/[\s#]+/g, "");
+    const tags = Array.from(new Set((kwList.length ? kwList : state.keywords || []).concat(prof.comboServices).map(tagOf))).filter((t) => t.length > 1).slice(0, 6).join(" ");
+    const tags3 = Array.from(new Set(kwList.slice(0, 2).concat(prof.comboServices, [name]).map(tagOf))).filter((t) => t.length > 1).slice(0, 5).join(" ");
+    const r0 = prof.regions[0] || "";
+    const svc = prof.comboServices[0] || prof.categories[0] || "서비스";
     const days = feeds.latestFeedDaysAgo;
     const feedGap = days == null || days > 7;
     const diag = state.diagnosis || null;
+    const menuTop = prof.menus
+      .slice(0, 3)
+      .map((m) => `${String((m && m.name) || "").replace(/\|/g, " ").replace(/\s+/g, " ").trim()}${m && m.price ? ` ${m.price}` : ""}`)
+      .filter((x) => x.trim());
+    const priceLine = prof.priceMin != null ? `${fmtInt(prof.priceMin)}원${prof.priceMax && prof.priceMax !== prof.priceMin ? `~${fmtInt(prof.priceMax)}원` : "부터"}` : "";
+    const resvLine = prof.hasReservation ? "예약은 네이버 예약으로!" : "문의·예약은 전화로 부탁드립니다";
 
     const feedIdeas = [];
-
     feedIdeas.push({
       id: "f1",
-      title: "이달의 아트 오픈 소식",
-      text: `🎨 이달의 아트 OPEN\n\n이번 달 그린네일 금천점의 이달의 아트가 새로 나왔어요.\n데일리로도 어울리는 디자인부터 포인트 아트까지 1인샵 1:1 맞춤으로 준비했어요.\n\n💅 이달의 아트 55,000원부터 (컬러 변경 가능)\n📍 ${addr}\n⏰ ${hours} · 예약 우선제(당일 예약 가능)\n💬 예약은 네이버 예약으로!\n\n#독산동네일 #금천구네일 #독산동젤네일 #이달의아트`,
-      reason: "소식은 7일 이내가 가장 좋아요. 이달의 아트는 매달 반복할 수 있는 단골 글감입니다.",
+      title: `대표 ${prof.categories[0] || "서비스"} 소개 소식`,
+      text: `📣 ${name} ${prof.categories[0] || "대표 서비스"} 안내\n\n${r0 ? `${r0} ` : ""}${name}에서 ${prof.comboServices.slice(0, 3).join(", ") || svc}를 안내해 드려요.${menuTop.length ? `\n\n${menuTop.map((m) => `- ${m}`).join("\n")}` : ""}${priceLine ? `\n\n가격 ${priceLine}` : ""}\n\n📍 ${addr}\n⏰ ${hours}\n💬 ${resvLine}\n\n${tags3}`,
+      reason: "대표 서비스와 가격을 실제 플레이스 정보 그대로 담은 기본 소식 글감입니다. 사진 1장과 함께 올리면 좋아요.",
     });
     feedIdeas.push({
       id: "f2",
-      title: "신상 컬러·자석젤 입고 소식",
-      text: `✨ NEW COLOR 입고\n\n새 시즌 컬러와 자석젤이 입고되었어요.\n빛에 따라 달라지는 영롱한 컬러를 이번 주 시술 사진으로 먼저 만나보세요.\n\n📍 ${addr}\n⏰ ${hours}\n💌 예약·문의: ${tel} / 네이버 예약\n\n#독산동젤네일 #금천구젤네일 #자석젤 #그린네일금천점`,
-      reason: "새 컬러 입고는 사진 1장과 함께 올리면 저장·공유가 잘 되는 소식입니다. 평점 " + score + "·스타일 사진 " + stl + "장 같은 실제 강점을 한 번씩 언급하면 신뢰에 도움이 돼요.",
+      title: "새 메뉴·새 서비스 소식",
+      text: `✨ 새로운 ${svc} 소식\n\n${name}에 새 ${prof.comboServices[1] || svc}가 준비되었어요.\n이번 주 사진으로 먼저 만나보세요.\n\n📍 ${addr}\n⏰ ${hours}\n💌 문의: ${tel || "플레이스 톡톡"}\n\n${tags3}`,
+      reason: `새 메뉴·서비스 소식은 사진 1장과 함께 올리면 저장·공유가 잘 됩니다. 평점 ${score}·사진 ${img}장 같은 실제 강점을 한 번씩 언급하면 신뢰에 도움이 돼요.`,
     });
     feedIdeas.push({
       id: "f3",
-      title: "시술 전·후 사진 (스타일 사진 연계)",
-      text: `💅 이번 주 시술 스타일\n\n이번 주 그린네일 금천점에서 만난 손끝을 소개해요.\n1인샵이라 예약 시간에 맞춰 1:1 맞춤으로 진행해 드려요.\n\n👉 마음에 드는 디자인은 저장해 두고 예약할 때 보여 주세요!\n📍 ${addr}\n⏰ ${hours}\n\n#독산동네일 #금천구젤네일 #네일아트 #독산역네일`,
-      reason: `시술 사진을 소식과 스타일(시술사진)에 함께 올리면 사진이 쌓여 검색에 도움이 됩니다. 지금 스타일 사진 ${stl}장 보유.`,
+      title: "이번 주 사진·후기 소식",
+      text: `📸 이번 주 ${name}\n\n이번 주 ${name}에서 만난 순간을 사진으로 소개해요.\n${prof.strongPoints.length ? `방문자 리뷰에서 '${prof.strongPoints[0]}' 평가를 가장 많이 받았습니다.` : ""}\n\n👉 마음에 드는 사진은 저장해 두고 ${prof.hasReservation ? "예약할 때 보여 주세요!" : "문의할 때 보여 주세요!"}\n📍 ${addr}\n⏰ ${hours}\n\n${tags}`,
+      reason: `사진을 소식에 꾸준히 올리면 검색에 도움이 됩니다. 지금 사진 ${img}장 보유.`,
     });
     if (feedGap) {
       feedIdeas.push({
         id: "f4",
-        title: "예약 가능 시간 안내 (주간)",
-        text: `🗓️ 이번 주 예약 안내\n\n${hours} 예약 우선제로 운영 중이에요.\n당일 예약도 가능하니 원하시는 시간을 네이버 예약으로 확인해 주세요.\n\n📍 ${addr}\n💬 네이버 예약 · 톡톡 · 전화 ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #예약제네일`,
-        reason: `최근 소식이 ${days == null ? "오래" : days + "일"} 지났어요. 예약 안내 소식으로 최신성을 채워 보세요.`,
+        title: "예약·운영 안내 (주간)",
+        text: `🗓️ 이번 주 운영 안내\n\n${hours ? `${hours} 운영 중이에요.\n` : ""}${prof.hasReservation ? "예약 후 방문해 주시면 시간에 맞춰 준비해 드려요." : "편하게 방문해 주세요."}\n\n📍 ${addr}\n💬 ${tel ? `전화 ${tel}` : "플레이스 톡톡"}${prof.hasReservation ? " · 네이버 예약" : ""}\n\n${tags}`,
+        reason: `최근 소식이 ${days == null ? "오래" : days + "일"} 지났어요. 운영 안내 소식으로 최신성을 채워 보세요.`,
       });
     }
     if (Number(p.couponCount || 0) === 0) {
       feedIdeas.push({
         id: "f5",
         title: "첫 방문·리뷰 이벤트 쿠폰 안내",
-        text: `🎁 첫 방문 고객님께\n\n그린네일 금천점을 처음 찾아 주신 분께 첫 방문 혜택을 준비했어요.\n방문 후 리뷰를 남겨 주시면 더 예쁜 손끝을 위해 정성을 다하겠습니다.\n\n📍 ${addr}\n⏰ ${hours}\n\n#독산동네일 #금천구네일 #첫방문이벤트`,
+        text: `🎁 첫 방문 고객님께\n\n${name}을 처음 찾아 주신 분께 첫 방문 혜택을 준비했어요.\n방문 후 리뷰를 남겨 주시면 더 정성껏 모시겠습니다.\n\n📍 ${addr}\n⏰ ${hours}\n\n${tags3}`,
         reason: "등록된 쿠폰이 없어요. 쿠폰을 만들고 소식으로도 알려 보세요.",
       });
     } else {
       feedIdeas.push({
         id: "f5",
         title: "운영 중인 쿠폰 다시 알리기",
-        text: `🎁 진행 중인 쿠폰 안내\n\n지금 그린네일 금천점에서 진행 중인 혜택을 다시 알려 드려요.\n방문자 리뷰 ${vr}개·평점 ${score}에 감사드리는 마음으로 준비했어요.\n쿠폰은 플레이스 첫 화면에서도 확인할 수 있어요.\n\n📍 ${addr}\n⏰ ${hours}\n💬 네이버 예약으로 편하게 예약해 주세요\n\n#독산동네일 #금천구네일 #네일쿠폰`,
+        text: `🎁 진행 중인 쿠폰 안내\n\n지금 ${name}에서 진행 중인 혜택을 다시 알려 드려요.\n방문자 리뷰 ${vr}개·평점 ${score}에 감사드리는 마음으로 준비했어요.\n쿠폰은 플레이스 첫 화면에서도 확인할 수 있어요.\n\n📍 ${addr}\n⏰ ${hours}\n💬 ${resvLine}\n\n${tags3}`,
         reason: `쿠폰 ${p.couponCount}개가 운영 중이에요. 쿠폰이 있다는 사실을 소식으로도 알려 보세요.`,
       });
     }
     feedIdeas.push({
       id: "f6",
       title: "오시는 길 · 주차 안내",
-      text: `📍 오시는 길\n\n${addr}\n${(p.roadText ? p.roadText.split("\n").map((l) => l.trim()).filter((l) => { const norm = (x) => String(x).replace(/[\s,]/g, "").replace(/그린네일금천점$/, ""); return l && norm(l) !== norm(addr); }).slice(0, 4).join("\n") + "\n" : "")}\n⏰ ${hours}\n💬 예약: 네이버 예약 / ${tel}\n\n#독산동네일 #금천구네일 #독산역네일 #오시는길`,
-      reason: "오시는 길과 주차 안내는 실제 방문을 결정하는 고객이 가장 많이 보는 정보입니다. 공영주차장 이름·도보 거리를 한 줄 보태면 더 좋아요.",
+      text: `📍 오시는 길\n\n${addr}\n${ctx.landmark ? `${ctx.landmark}\n` : ""}${ctx.stationExit && ctx.stationMin ? `${ctx.stationExit} 도보 약 ${ctx.stationMin}분${ctx.stationKm ? `(${ctx.stationKm})` : ""}\n` : ""}${ctx.parkingName ? `주차: ${ctx.parkingName}${ctx.parkingMin ? ` 도보 약 ${ctx.parkingMin}분` : ""}\n` : ctx.noDedicatedParking ? "주차: 매장 전용 주차장 없음\n" : ""}\n⏰ ${hours}\n💬 ${tel ? `전화 ${tel}` : "플레이스 톡톡"}\n\n${tags3}`,
+      reason: "오시는 길과 주차 안내는 실제 방문을 결정하는 고객이 가장 많이 보는 정보입니다.",
     });
     feedIdeas.push({
-      id: "f8",
+      id: "f7",
       title: "리뷰·평점 감사 소식 (실제 강점 강조)",
-      text: `💚 방문자 리뷰 ${vr}개 · 평점 ${score} 감사합니다\n\n그린네일 금천점을 찾아 주신 덕분에 네이버 평점 ${score}점을 유지하고 있어요.\n1인샵에서 예약 시간에 맞춰 1:1 맞춤으로 정성껏 시술해 드립니다.\n\n📸 지금까지 쌓인 시술 스타일 사진 ${stl}장도 플레이스에서 만나보세요.\n📍 ${addr}\n⏰ ${hours}\n💬 네이버 예약으로 편하게 예약해 주세요\n\n#독산동네일 #금천구네일 #네일샵 #그린네일금천점`,
-      reason: "실제 수치(리뷰 " + vr + "개·평점 " + score + "·스타일 사진 " + stl + "장)를 근거로 보여 주는 감사 소식은 신뢰와 재방문을 함께 챙깁니다.",
+      text: `💚 방문자 리뷰 ${vr}개 · 평점 ${score} 감사합니다\n\n${name}을 찾아 주신 덕분에 네이버 평점 ${score}점을 유지하고 있어요.\n${prof.strongPoints.length ? `'${prof.strongPoints.slice(0, 2).join("', '")}' 같은 평가를 가장 많이 받았습니다.` : ""}\n\n📸 지금까지 쌓인 사진 ${img}장도 플레이스에서 만나보세요.\n📍 ${addr}\n⏰ ${hours}\n💬 ${resvLine}\n\n${tags3}`,
+      reason: "실제 수치(리뷰 " + vr + "개·평점 " + score + "·사진 " + img + "장)를 근거로 보여 주는 감사 소식은 신뢰와 재방문을 함께 챙깁니다.",
     });
-    if ((p.facilities || []).some((f) => String(f).includes("속눈썹")) || (p.themes || []).some((t) => String(t).includes("속눈썹"))) {
+    if (prof.features.length) {
       feedIdeas.push({
-        id: "f7",
-        title: "속눈썹 연장 · 웨딩 시즌 안내",
-        text: `🤍 웨딩 · 속눈썹 연장 안내\n\n본식·촬영을 앞두고 계신가요?\n그린네일 금천점은 웨딩네일과 속눈썹 연장을 함께 준비할 수 있어요.\n일정에 맞춰 미리 예약해 주세요.\n\n📍 ${addr}\n⏰ ${hours}\n\n#금천구웨딩네일 #독산동네일 #속눈썹연장`,
-        reason: "‘금천구 웨딩네일’ 키워드와 속눈썹 연장 시술을 소식으로 연결해 볼 수 있어요.",
+        id: "f8",
+        title: `${prof.features[0]} 안내 소식`,
+        text: `✨ ${prof.features[0]} 안내\n\n${name}에서 운영 중인 서비스·시설: ${prof.features.slice(0, 3).join(", ")}.\n자세한 내용은 플레이스 정보 탭에서 확인해 주세요.\n\n📍 ${addr}\n⏰ ${hours}\n\n${tags3}`,
+        reason: `플레이스에 등록된 운영 특징(${prof.features.slice(0, 2).join(", ")})을 소식으로 연결해 볼 수 있어요.`,
       });
     }
 
     const kwIdeas = [];
-    const ordered = kwList.slice(0, 5).join(" · ");
-    const genericKws = kwList.filter((k) => {
-      const nk = normText(k);
-      return !REGION_WORDS.some((r) => nk.includes(r)) && SERVICE_WORDS.some((s) => nk.includes(s));
-    });
+    const ordered = kwPlan.basic.join(" · ") || kwList.slice(0, 5).join(" · ");
+    const defaultKws = state.defaultKeywords && state.defaultKeywords.length ? state.defaultKeywords : buildDefaultKeywords(p);
+    const goalKws = (state.goalKeywords && state.goalKeywords.length ? state.goalKeywords : buildGoalKeywords(p)).map((g) => g.kw);
     kwIdeas.push({
       id: "k1",
-      title: "대표 키워드 5개 (지역+시술 조합)",
-      text: ordered,
-      reason: genericKws.length
-        ? `지금 대표 키워드에 지역이 없는 일반명(${genericKws.map((k) => "‘" + k + "’").join(", ")})이 들어 있어요. 아래 교체 제안을 참고해 ‘지역+시술’ 조합으로 바꿔 보세요.`
-        : "플레이스 정보 탭의 대표 키워드는 ‘지역+시술’ 조합 5개가 가장 좋아요.",
+      title: "대표 키워드 5개 (지역+서비스 조합)",
+      text: kwPlan.basic.join("\n"),
+      reason: kwPlan.hasGeneric
+        ? `지금 대표 키워드에 지역이 없거나 서비스 단어가 없는 키워드(${kwPlan.generic.map((k) => "'" + k + "'").join(", ")})가 들어 있어요. 위 조합으로 바꿔 보세요.`
+        : "플레이스 정보 탭의 대표 키워드는 '지역+서비스' 조합 5개가 가장 좋아요.",
     });
     kwIdeas.push({
       id: "k2",
-      title: "지역+시술 추천 조합 8개 (핵심 4 + 목표 4)",
-      text: ["독산동 네일", "금천구 네일", "독산역 네일", "시흥동 네일", "독산동 젤네일", "금천구 젤네일", "금천구 웨딩네일", "독산동 속눈썹펌"].join(" · "),
-      reason: "앞 4개는 1페이지(상위 75곳) 안에 노출이 확인된 핵심 조합, 뒤 4개는 중장기 목표(롱테일) 조합입니다. 상호·소개글·소식에 자연스럽게 녹여 주세요.",
+      title: "지역+서비스 추천 조합 8개 (기본 4 + 목표 4)",
+      text: defaultKws.concat(goalKws).slice(0, 8).join(" · "),
+      reason: "앞쪽은 기본 추적 키워드, 뒤쪽은 중장기 목표(롱테일) 조합입니다. 상호·소개글·소식에 자연스럽게 녹여 주세요.",
     });
     kwIdeas.push({
       id: "k3",
       title: "상호 + 키워드 조합 (소개글 제목·소식 제목용)",
-      text: `그린네일 금천점 | 독산동 네일 · 젤네일 · 속눈썹\n독산동 네일 잘하는 1인샵, 그린네일 금천점\n금천구 젤네일 추천 — 평점 ${score} 그린네일 금천점\n독산역 네일 · 시흥동 네일은 금천구 그린네일 금천점`,
+      text: `${name} | ${defaultKws.slice(0, 2).join(" · ")}\n${defaultKws[0] || svc} ${name}\n${prof.regions[1] || r0} ${svc} 추천 — 평점 ${score} ${name}`,
       reason: "상호와 핵심 키워드를 함께 쓰면 지역 검색에서 이름이 함께 노출될 가능성이 올라갑니다.",
     });
     kwIdeas.push({
       id: "k4",
       title: "플레이스 소개글 첫 문단 (부족 항목 보강)",
-      text: `금천구 독산동 네일샵 그린네일 금천점입니다.\n독산동 먹자골목 랜드마크 맞은편, 선문고 옆(${addr})에 있어요.\n1인샵에서 젤네일 · 페디큐어 · 웨딩네일 · 속눈썹 연장을 예약 우선제(당일 예약 가능)로 1:1 맞춤 진행합니다.\n독산동 우체국에서 도보 약 5분 거리이고, 매장 전용 주차장은 없어 주변 공영주차장을 이용해 주세요.`,
-      reason: "소개글 첫 문단에 지역명·시술명·랜드마크를 모두 넣은 예시입니다. 실제 정보와 다른 부분만 고쳐 쓰세요. 고객 노출용 문구에는 내부 플레이스 ID(숫자)를 넣지 마세요.",
+      text: (buildDetailShortCopy(p, ctx).split("\n")[0] || "").trim(),
+      reason: "실측 데이터로 만든 소개글 첫 문단입니다. 고객 노출용 문구에는 내부 플레이스 ID(숫자)를 넣지 마세요.",
     });
     kwIdeas.push({
       id: "k5",
       title: "오시는 길 문장",
-      text: `📌 오시는 길: ${addr}\n독산동 먹자골목 맞은편, 선문고 옆에 있습니다.\n독산동 우체국에서 도보 약 5분 거리예요.\n독산역 [출구]에서 도보 약 [N]분 — 대괄호 부분은 실제 출구·시간으로 바꿔 주세요.\n매장 전용 주차장은 없어 주변 공영주차장을 이용해 주세요.`,
-      reason: "오시는 길에도 지역명(독산동·독산역)과 도보 시간을 넣으면 지역 검색에 도움이 됩니다.",
+      text: buildRoadCopy(p, ctx),
+      reason: "오시는 길에도 지역명과 도보 시간을 넣으면 지역 검색에 도움이 됩니다.",
     });
     kwIdeas.push({
       id: "k6",
       title: "블로그 글 연계 제목 3개",
-      text: `독산동 네일 추천 그린네일 금천점 방문 후기 (시술 메뉴명)\n금천구 젤네일 유지력 높이는 방법 — 독산동 그린네일 금천점\n금천구 웨딩네일 받는 시기와 손 관리 — 독산동 그린네일 금천점`,
-      reason: "블로그 후기는 플레이스의 ‘블로그 리뷰’로 연결될 수 있어요. 제목에 지역+시술을 넣어 보세요. 지금 블로그 리뷰 " + fmtInt(p.blogReviews || 0) + "개 · 목표 30개.",
+      text: `${defaultKws[0] || ""} ${name} 방문 후기\n${prof.regions[1] || r0} ${svc} 이용 후기 — ${name}\n${prof.regions[1] || r0} ${prof.comboServices[1] || svc} 정보 — ${name}`,
+      reason: "블로그 후기는 플레이스의 ‘블로그 리뷰’로 연결될 수 있어요. 제목에 지역+서비스를 넣어 보세요. 지금 블로그 리뷰 " + fmtInt(p.blogReviews || 0) + "개 · 목표 30개.",
     });
-    if (genericKws.length) {
-      const rec = suggestReplacementKeyword(kwList);
-      const recList = rec.length ? rec : ["독산동 젤네일", "독산역 네일"];
+    if (kwPlan.hasGeneric) {
+      const recs = kwPlan.pool.filter((x) => !kwList.some((k) => normText(k) === normText(x))).slice(0, 3);
       kwIdeas.push({
         id: "k7",
         title: "일반명 키워드 교체 제안 (바로 수정)",
-        text: `현재 대표 키워드: ${ordered}\n바꿀 키워드: ${genericKws.map((k) => "‘" + k + "’").join(", ")}\n추천 교체: ${recList.map((r) => "‘" + r + "’").join(" 또는 ")}\n예시: ${kwList.map((k) => (genericKws.includes(k) ? recList[genericKws.indexOf(k) % recList.length] : k)).slice(0, 5).join(" · ")}`,
-        reason: "‘네일’·‘네일샵’ 같은 일반명은 지역이 없어 전국 단위 경쟁이 됩니다. 스마트플레이스 → 정보 탭 → 대표 키워드에서 지역+시술 조합으로 교체해 보세요.",
+        text: `현재 대표 키워드: ${kwList.join(" · ")}\n바꿀 키워드: ${kwPlan.generic.map((k) => "'" + k + "'").join(", ")}\n추천 교체: ${recs.map((r) => "'" + r + "'").join(" 또는 ")}\n예시: ${ordered}`,
+        reason: "지역이 없는 일반명은 전국 단위 경쟁이 됩니다. 스마트플레이스 → 정보 탭 → 대표 키워드에서 지역+서비스 조합으로 교체해 보세요.",
       });
     }
 
@@ -2380,37 +3176,31 @@
       {
         id: "r1",
         title: "사진 리뷰 감사 답글",
-        text: `사진까지 남겨 주셔서 정말 감사합니다! 📸\n1인샵에서 1:1 맞춤으로 정성껏 시술해 드렸는데 사진으로 남겨 주시니 정말 기뻐요.\n시술 후 관리에 궁금한 점이 있으면 언제든 편하게 문의해 주세요.\n다음에 방문하실 때도 정성껏 모시겠습니다. 감사합니다! — 그린네일 금천점`,
-        reason: "사진 리뷰는 플레이스 첫 화면에 보여요. 사진 속 디자인 이름을 한 가지 넣으면 더 자연스럽습니다.",
+        text: `사진까지 남겨 주셔서 정말 감사합니다! 📸\n${name}에서 정성껏 준비해 드렸는데 사진으로 남겨 주시니 정말 기뻐요.\n궁금한 점이 있으면 언제든 편하게 문의해 주세요.\n다음에 방문하실 때도 정성껏 모시겠습니다. 감사합니다! — ${name}`,
+        reason: "사진 리뷰는 플레이스 첫 화면에 보여요. 사진 속 메뉴·서비스 이름을 한 가지 넣으면 더 자연스럽습니다.",
       },
       {
         id: "r2",
-        title: "첫 방문 · 원컬러 리뷰 답글",
-        text: `첫 방문으로 그린네일 금천점을 찾아 주셔서 진심으로 감사합니다.\n원하시는 컬러가 마음에 드셨다니 저도 기뻐요.\n1인샵이라 예약 시간에 맞춰 여유 있게 1:1로 진행하고 있어요.\n손톱 상태와 유지 기간에 맞춰 다음 시술도 편하게 안내해 드릴게요.\n독산동 우체국 도보 5분 거리(독산로74길 6, 1층)이니 다음에 또 편하게 방문해 주세요!`,
-        reason: "첫 방문 리뷰 답글에 ‘독산동’ 등 지역 단어를 한 번 넣으면 검색에도 도움이 됩니다.",
+        title: "첫 방문 리뷰 감사 답글",
+        text: `첫 방문으로 ${name}을 찾아 주셔서 진심으로 감사합니다.\n만족하셨다니 저도 기뻐요.\n${r0 ? `${r0}에서 ` : ""}${prof.hasReservation ? "예약 후 " : ""}편하게 방문해 주세요.\n주소: ${addr}${hours ? `\n영업시간: ${hours}` : ""}`,
+        reason: "첫 방문 리뷰 답글에 지역 단어를 한 번 넣으면 검색에도 도움이 됩니다.",
       },
       {
         id: "r3",
-        title: "웨딩네일 · 본식 리뷰 답글",
-        text: `소중한 날을 그린네일 금천점과 함께해 주셔서 감사합니다 🤍\n촬영·본식 일정에 맞춰 예쁘게 관리해 드릴 수 있어 기뻤어요.\n본식 후에도 손톱 관리가 필요하시면 언제든 편하게 연락 주세요.\n행복하시길 진심으로 바랍니다!`,
-        reason: "웨딩 리뷰는 다른 예비 신부에게 큰 참고가 됩니다. 감사 표현을 듬뿍 넣어 보세요.",
+        title: "재방문 리뷰 답글",
+        text: `다시 찾아 주셔서 감사합니다! 🙏\n매번 만족하실 수 있도록 정성껏 준비하겠습니다.\n이번에도 마음에 드셨다니 정말 기뻐요.\n다음 방문 때도 편안하게 모시겠습니다!`,
+        reason: "재방문 리뷰는 단골 고객의 신뢰를 보여 줍니다. 이용한 메뉴를 한 가지만 언급하면 더 좋아요.",
       },
       {
         id: "r4",
-        title: "재방문 리뷰 답글",
-        text: `다시 찾아 주셔서 감사합니다! 🙏\n매번 만족하실 수 있도록 컬러와 디자인을 함께 고민해 드릴게요.\n이번 시술도 마음에 드셨다니 정말 기뻐요.\n다음 방문 때도 편안하게 모시겠습니다!`,
-        reason: "재방문 리뷰는 단골 고객의 신뢰를 보여 줍니다. 시술 메뉴를 한 가지만 언급하면 더 좋아요.",
-      },
-      {
-        id: "r5",
-        title: "질문형 리뷰(예약·가격·유지기간) 답글",
-        text: `문의해 주셔서 감사합니다!\n예약은 네이버 예약 · 톡톡 · 전화(${tel})로 편하게 하실 수 있어요.\n영업시간은 ${hours}이며, 예약 우선제(당일 예약 가능)로 운영하고 있습니다.\n가격과 유지 기간은 손톱 상태에 따라 달라질 수 있어 예약 시 자세히 안내해 드릴게요.\n궁금한 점이 있으면 언제든 문의해 주세요!`,
+        title: "질문형 리뷰(예약·가격·운영) 답글",
+        text: `문의해 주셔서 감사합니다!\n${prof.hasReservation ? "예약은 네이버 예약 · 톡톡" : "문의는 네이버 톡톡"}${tel ? ` · 전화(${tel})` : ""}로 편하게 하실 수 있어요.\n${hours ? `영업시간은 ${hours}입니다.` : ""}\n가격과 이용 방법은 플레이스 메뉴·정보 탭에서 확인하실 수 있어요.\n궁금한 점이 있으면 언제든 문의해 주세요!`,
         reason: "질문에 답하면 같은 질문을 하는 다른 고객에게도 정보가 됩니다.",
       },
       {
-        id: "r6",
+        id: "r5",
         title: "아쉬웠던 점(3점 이하) 답글",
-        text: `불편을 드려 정말 죄송합니다.\n말씀해 주신 부분을 꼭 기억하고 더 나은 시술과 응대로 보답하겠습니다.\n시술 후 7일 이내 사진과 함께 연락 주시면 무료 보수를 안내해 드리고 있습니다.\n편하게 연락 주시면 최대한 정성껏 케어해 드리겠습니다. 다시 한 번 죄송합니다.`,
+        text: `불편을 드려 정말 죄송합니다.\n말씀해 주신 부분을 꼭 기억하고 더 나은 서비스로 보답하겠습니다.\n이용 후 가까운 시일 안에 사진과 함께 연락 주시면 보수·재방문 안내를 도와드리고 있습니다.\n편하게 연락 주시면 최대한 정성껏 케어해 드리겠습니다. 다시 한 번 죄송합니다.`,
         reason: "3점 이하 리뷰에는 빠른 사과와 보수 안내가 신뢰를 지키는 방법입니다. 방어적인 표현은 피하세요.",
       },
     ];
@@ -2498,31 +3288,54 @@
   // 광고 성과 · 최적화
   // ---------------------------------------------------------------------------
   const ADS_CHECKLIST = [
-    { id: "a1", title: "대표 사진을 시술 결과가 잘 보이는 사진으로 교체했다", desc: "어두운 사진·글자 많은 이미지보다 손끝이 선명한 사진" },
-    { id: "a2", title: "한 줄 소구점에 지역+시술 키워드와 혜택을 넣었다", desc: "예: ‘독산동 젤네일 · 1:1 예약제 그린네일 금천점’" },
+    { id: "a1", title: "대표 사진을 결과가 잘 보이는 사진으로 교체했다", desc: "어두운 사진·글자 많은 이미지보다 대상이 선명한 사진" },
+    { id: "a2", title: "한 줄 소구점에 지역+업종·서비스 키워드와 혜택을 넣었다", desc: "예: ‘지역 + 대표 서비스 · 예약 안내 매장명’" },
     { id: "a3", title: "쿠폰 또는 예약 버튼을 광고 소재와 연결했다", desc: "광고를 보고 들어온 고객이 바로 예약할 수 있게" },
-    { id: "a4", title: "입찰 키워드를 실제 시술과 일치시켰다", desc: "예: 독산동 네일, 금천구 젤네일, 독산역 네일" },
+    { id: "a4", title: "입찰 키워드를 실제 업종·서비스와 일치시켰다", desc: "예: 지역+업종 키워드, 대표 메뉴·서비스 키워드" },
     { id: "a5", title: "7일마다 CTR·평균 순위(avgRnk)를 기록했다", desc: "위 시뮬레이터의 ‘기록 저장’으로 쌓아 두기" },
     { id: "a6", title: "평균 순위가 5위 밖이면 입찰가를 10~20%씩 조정해 7일 비교했다", desc: "한 번에 크게 올리기보다 작게 바꾸고 기간을 두고 비교" },
     { id: "a7", title: "예산 한도를 정하고 하루 소진 시간을 확인했다", desc: "너무 빨리 소진되면 노출 시간대가 짧아질 수 있어요" },
     { id: "a8", title: "광고 소재와 플레이스 첫 화면(사진·소개글)의 메시지가 같다", desc: "클릭 후 이탈을 줄이는 가장 쉬운 방법" },
   ];
 
-  const ADS_IDEAS = [
-    { id: "i1", title: "기본형 — 지역+시술", text: "독산동 네일 · 1:1 예약제 그린네일 금천점", reason: "지역명과 시술명을 앞에 두면 광고 한 줄만 보고도 업종·지역을 바로 알 수 있어요." },
-    { id: "i2", title: "디자인 강조형", text: "금천구 젤네일, 원하는 디자인 그대로 — 그린네일 금천점", reason: "‘원하는 디자인 그대로’는 1:1 맞춤 시술과 연결됩니다." },
-    { id: "i3", title: "위치 강조형", text: "독산동 우체국 도보 5분 · 독산로74길 6 1층 그린네일", reason: "실제 오시는 길 정보와 일치하는 문구로 신뢰를 높입니다." },
-    { id: "i4", title: "혜택 강조형", text: "첫 방문 고객 혜택 확인하고 예약하기 — 독산동 그린네일 금천점", reason: "쿠폰을 운영 중일 때만 사용하세요. 쿠폰 내용과 다른 과장 문구는 피해야 해요." },
-    { id: "i5", title: "원스톱 강조형", text: "웨딩네일 · 속눈썹 연장까지 한 곳에서, 금천구 그린네일", reason: "실제로 시술하는 항목(웨딩네일·속눈썹 연장)만 넣어 주세요." },
-    { id: "i6", title: "예약 편의 강조형", text: "당일 예약 가능 · 매일 10:00~21:00 · 독산동 네일 그린네일", reason: "영업시간·예약 가능 여부는 실제 운영 정보와 같을 때만 쓰세요." },
-  ];
+  // 한 줄 소구점 예시 — 현재 매장의 지역·업종·특징에서 동적으로 만든다.
+  function buildAdsIdeas() {
+    const p = state.place || {};
+    const prof = buildPlaceProfile(p);
+    const ctx = buildPlaceCopyContext(p, prof);
+    const name = p.name || "";
+    const r0 = prof.regions[0] || "";
+    const svc = prof.comboServices[0] || prof.categories[0] || "";
+    const svc2 = prof.comboServices[1] || "";
+    const ideas = [];
+    const add = (id, title, text, reason) => {
+      const t = String(text || "").replace(/\s+/g, " ").trim();
+      if (t) ideas.push({ id, title, text: t, reason });
+    };
+    add("i1", "기본형 — 지역+서비스", `${r0} ${svc} · ${prof.hasReservation ? "예약 안내 " : ""}${name}`, "지역명과 업종·서비스를 앞에 두면 광고 한 줄만 보고도 업종·지역을 바로 알 수 있어요.");
+    if (svc2) add("i2", "대표 서비스 강조형", `${prof.regions[1] || r0} ${svc2}, ${name}`, `‘${svc2}’는 이 매장의 대표 서비스입니다. 실제 운영하는 서비스만 넣어 주세요.`);
+    if (ctx.landmark || ctx.stationExit) {
+      const loc = ctx.stationExit && ctx.stationMin ? `${ctx.stationExit} 도보 ${ctx.stationMin}분` : ctx.landmark.replace(/[.]$/, "");
+      add("i3", "위치 강조형", `${loc} · ${name}`, "실제 오시는 길 정보와 일치하는 문구로 신뢰를 높입니다.");
+    }
+    if (Number(p.couponCount || 0) > 0) add("i4", "혜택 강조형", `쿠폰 ${p.couponCount}개 확인하고 예약하기 — ${r0} ${name}`, "쿠폰을 운영 중일 때만 사용하세요. 쿠폰 내용과 다른 과장 문구는 피해야 해요.");
+    else if (prof.strongPoints.length) add("i4", "리뷰 평가 강조형", `방문자 리뷰에서 '${prof.strongPoints[0]}' 평가 — ${name}`, "플레이스 방문자 리뷰에서 실제로 가장 많이 받은 평가만 넣어 주세요.");
+    if (prof.features.length) add("i5", "특징 강조형", `${prof.features.slice(0, 2).join("·")} 한 곳에서, ${prof.regions[1] || r0} ${name}`, "실제로 운영하는 특징·서비스만 넣어 주세요.");
+    else if (prof.menus.length) {
+      const topMenus = prof.menus.slice(0, 2).map((m) => String((m && m.name) || "").replace(/\|/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
+      if (topMenus.length) add("i5", "대표 메뉴 강조형", `${topMenus.join(", ")} — ${r0} ${name}`, "플레이스 메뉴에 등록된 실제 대표 메뉴만 넣어 주세요.");
+    }
+    if (p.hoursSummary) add("i6", "운영 안내형", `${prof.hasReservation ? "예약 가능" : "방문 안내"} · ${p.hoursSummary} · ${r0} ${svc} ${name}`, "영업시간·예약 가능 여부는 실제 운영 정보와 같을 때만 쓰세요.");
+    if (!ideas.length) add("i1", "기본형", name, "플레이스 정보를 불러오면 이 매장에 맞는 소구점을 만듭니다.");
+    return ideas.slice(0, 6);
+  }
 
   function getAdsRecords() {
-    const a = storageGet(LS.adsRecords, []);
+    const a = storageGetScoped(LS.adsRecords, []);
     return Array.isArray(a) ? a : [];
   }
   function saveAdsRecords(a) {
-    storageSet(LS.adsRecords, a.slice(-200));
+    storageSetScoped(LS.adsRecords, a.slice(-200));
   }
 
   function readAdsForm() {
@@ -2862,10 +3675,13 @@
     let creative = 0;
     const cNotes = [];
     if (p) {
-      const stl = Number(p.stylesTotal || 0);
-      const a = stl >= 50 ? 8 : stl >= 20 ? 6 : stl >= 10 ? 3 : 0;
+      const stl = photoMetric(p);
+      const isStyle = Number(p.stylesTotal || 0) > 0;
+      const a = isStyle
+        ? stl >= 50 ? 8 : stl >= 20 ? 6 : stl >= 10 ? 3 : 0
+        : stl >= 150 ? 8 : stl >= 70 ? 6 : stl >= 30 ? 3 : 0;
       creative += a;
-      cNotes.push(`시술 스타일 사진 ${fmtInt(stl)}개`);
+      cNotes.push(`${isStyle ? "시술 스타일 사진" : "사진"} ${fmtInt(stl)}개`);
       let photoDays = null;
       if (p.photoDates && p.photoDates.length) {
         const m = String(p.photoDates[0]).match(/(\d{4})\.(\d{2})\.(\d{2})/);
@@ -2890,7 +3706,7 @@
       max: 20,
       ok: creative >= 14,
       note: cNotes.join(" · "),
-      guide: creative < 14 ? "대표 사진을 손끝이 선명한 시술 사진으로 바꾸고, 최근 30일 안에 새 사진을 올려 주세요." : null,
+      guide: creative < 14 ? "대표 사진을 대상이 선명한 사진으로 바꾸고, 최근 30일 안에 새 사진을 올려 주세요." : null,
     });
 
     // 3) 쿠폰·예약 연동 (15)
@@ -2929,7 +3745,7 @@
       max: 20,
       ok: kwScore >= 14,
       note: kwNote,
-      guide: kwScore < 14 ? "대표 키워드를 ‘지역+시술’ 조합 5개로 채우고, 입찰 키워드도 같은 조합으로 맞춰 주세요." : null,
+      guide: kwScore < 14 ? "대표 키워드를 ‘지역+서비스’ 조합 5개로 채우고, 입찰 키워드도 같은 조합으로 맞춰 주세요." : null,
     });
 
     // 5) 입찰·기록 관리 (20)
@@ -2960,7 +3776,7 @@
     if (latestRank != null && latestRank > 5 && ctrScore >= 15) guide.push(`평균 노출 순위가 ${latestRank.toFixed(1)}위로 상단이 아닌데 클릭률은 괜찮은 편이세요. 입찰가를 10~20% 단위로 올리고 7일 뒤 평균 순위(avgRnk)를 비교해 보세요.`);
     if (ctrScore < 15) guide.push("노출은 되는데 클릭이 적다면 입찰가보다 먼저 대표 사진과 한 줄 소구점을 바꿔 클릭률을 올려 보세요.");
     if (offer < 12) guide.push("광고를 보고 들어온 고객이 바로 예약하도록 쿠폰·예약 버튼을 첫 화면에 보이게 해 주세요.");
-    if (kwScore < 14) guide.push("입찰 키워드와 플레이스 대표 키워드를 ‘지역+시술’ 조합으로 맞춰 주세요. 키워드가 다르면 광고와 플레이스의 관련도가 떨어집니다.");
+    if (kwScore < 14) guide.push("입찰 키워드와 플레이스 대표 키워드를 ‘지역+서비스’ 조합으로 맞춰 주세요. 키워드가 다르면 광고와 플레이스의 관련도가 떨어집니다.");
     if (!guide.length) guide.push("핵심 항목이 모두 채워져 있어요. 7일 단위로 기록해 비교하며 입찰가를 소폭 조정해 보세요.");
 
     return { total, grade, gradeCls, items, guide };
@@ -2991,7 +3807,7 @@
       )
       .join("");
     if (list) {
-      const saved = storageGet(LS.adsChecklist, {}) || {};
+      const saved = storageGetScoped(LS.adsChecklist, {}) || {};
       const chk = ADS_CHECKLIST.map((c) => {
         const on = !!saved[c.id];
         return `<label class="chk-item ${on ? "done" : ""}"><input type="checkbox" data-chk-key="${esc(LS.adsChecklist)}" data-chk-id="${esc(c.id)}" ${on ? "checked" : ""}>
@@ -3009,9 +3825,9 @@
       list.innerHTML = chk + `<div class="tiny" style="padding:2px 4px">체크리스트는 참고용이며 점수에는 반영되지 않습니다. 체크 상태는 이 브라우저에 저장됩니다.</div>`;
       list.querySelectorAll("input[data-chk-id]").forEach((inp) => {
         inp.addEventListener("change", () => {
-          const st = storageGet(LS.adsChecklist, {}) || {};
+          const st = storageGetScoped(LS.adsChecklist, {}) || {};
           st[inp.getAttribute("data-chk-id")] = inp.checked;
-          storageSet(LS.adsChecklist, st);
+          storageSetScoped(LS.adsChecklist, st);
           renderAdsDiag();
         });
       });
@@ -3025,8 +3841,9 @@
 
   function renderAdsIdeas() {
     state.helper = state.helper || {};
-    state.helper.adsIdeas = ADS_IDEAS;
-    renderCopyList("adsCopyIdeas", ADS_IDEAS, "ads");
+    const ideas = buildAdsIdeas();
+    state.helper.adsIdeas = ideas;
+    renderCopyList("adsCopyIdeas", ideas, "ads");
   }
 
   // ---------------------------------------------------------------------------
@@ -3050,6 +3867,182 @@
       renderAdsIdeas();
     }
     if (name === "compete") renderCompeteSelect();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 매장 전환 — 매장명 검색 · 네이버 플레이스 URL/ID 입력 (모든 업종·모든 업체)
+  // ---------------------------------------------------------------------------
+  function extractPlaceId(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^[\d\s-]+$/.test(s)) return s.replace(/\D/g, "").slice(0, 20);
+    const pats = [
+      /\/(?:place|restaurant|cafe|hairshop|beauty|nail|hospital|accommodation|store|spot|attraction|school|gym)\/[^\d]{0,8}(\d{5,20})/i,
+      /(?:^|[/?#&=])(\d{7,20})(?:[/?#&]|$)/,
+      /(\d{7,20})/,
+    ];
+    for (const re of pats) {
+      const m = s.match(re);
+      if (m) return m[1].replace(/\D/g, "").slice(0, 20);
+    }
+    return "";
+  }
+
+  function renderStoreSearch() {
+    const box = $("storeSearchResults");
+    if (!box) return;
+    const st = state.search;
+    if (!st || !st.searched) {
+      box.innerHTML = "";
+      return;
+    }
+    if (st.loading) {
+      box.innerHTML = `<div class="empty"><span class="spin"></span> ‘${esc(st.query)}’ 검색 중…</div>`;
+      return;
+    }
+    if (st.error) {
+      box.innerHTML = `<div class="notice-box">${esc(st.error)}</div>`;
+      return;
+    }
+    if (!st.items.length) {
+      box.innerHTML = `<div class="empty">‘${esc(st.query)}’에 해당하는 매장을 찾지 못했어요. 다른 매장명으로 검색하거나 네이버 플레이스 URL·ID를 직접 입력해 보세요.</div>`;
+      return;
+    }
+    box.innerHTML =
+      `<p class="tiny" style="margin:0">‘${esc(st.query)}’ 검색 결과 ${st.items.length}곳${st.total != null ? ` (전체 ${fmtInt(st.total)}곳 중 상위 ${st.items.length}곳)` : ""} — 매장을 누르면 전환합니다.</p>` +
+      st.items
+        .map(
+          (it) => `<button type="button" class="store-result" data-pick-place="${esc(it.id)}">
+        <span class="sr-name">${esc(it.name)}${String(it.id) === String(state.placeId) ? ` <span class="badge b-ok">현재 매장</span>` : it.isDefault ? ` <span class="badge b-key">기본 매장</span>` : ""}</span>
+        <span class="sr-meta">${esc(it.category || "업종 정보 없음")} · ${esc(it.roadAddress || it.address || "")}</span>
+      </button>`
+        )
+        .join("");
+    box.querySelectorAll("[data-pick-place]").forEach((b) => {
+      b.addEventListener("click", () => switchPlace(b.getAttribute("data-pick-place")));
+    });
+  }
+
+  async function searchStores(rawQuery) {
+    const query = String(rawQuery || "").trim();
+    if (!query) {
+      showToast("매장명을 입력해 주세요");
+      return;
+    }
+    state.search = { loading: true, query, items: [], error: null, total: null, searched: true };
+    renderStoreSearch();
+    const j = await apiGet(`/api/search?q=${encodeURIComponent(query)}`);
+    if (j.ok && j.data) {
+      state.search = { loading: false, query, items: j.data.items || [], error: null, total: j.data.totalCount, searched: true };
+    } else {
+      state.search = { loading: false, query, items: [], error: j.error || "매장 검색에 실패했어요.", total: null, searched: true };
+    }
+    renderStoreSearch();
+  }
+
+  function setupKeywordsForPlace() {
+    const p = state.place;
+    state.profile = p ? buildPlaceProfile(p) : null;
+    state.defaultKeywords = p ? buildDefaultKeywords(p) : [];
+    state.goalKeywords = p ? buildGoalKeywords(p) : [];
+    loadKeywords();
+  }
+
+  function resetPlaceState() {
+    state.place = null;
+    state.placeMeta = { loaded: false, error: null, fromLast: false, lastTs: null };
+    state.feeds = null;
+    state.feedsMeta = { loaded: false, error: null, fromLast: false, lastTs: null };
+    state.profile = null;
+    state.keywords = [];
+    state.defaultKeywords = [];
+    state.goalKeywords = [];
+    state.ranks = {};
+    state.checkingAll = false;
+    state.compete = { kw: null, loading: false, competitors: {}, ranAt: null };
+    state.diagnosis = null;
+    state.helper = {};
+    state.seoCopyTexts = {};
+    const chips = $("kwChips");
+    if (chips) chips.innerHTML = "";
+    const goals = $("goalChips");
+    if (goals) goals.innerHTML = "";
+    const rankBody = $("rankBody");
+    if (rankBody) rankBody.innerHTML = `<tr><td colspan="6"><div class="empty">‘핵심 키워드 전체 순위 점검’을 누르면 키워드별 순위가 이곳에 표시됩니다.</div></td></tr>`;
+    const rankBadge = $("rankStatusBadge");
+    if (rankBadge) {
+      rankBadge.className = "badge b-idle";
+      rankBadge.textContent = "점검 전";
+    }
+    renderHistSelect();
+    renderCompeteSelect();
+    renderCompeteTable();
+    renderReviewTrend();
+    renderHero();
+    renderSeo();
+    renderHelper();
+    renderAdsDiag();
+    renderAdsOutputs(readAdsForm());
+    renderAdsRecords();
+    renderAdsIdeas();
+  }
+
+  function setStoreSwitchMsg(text) {
+    const el = $("storeSwitchMsg");
+    if (el) el.textContent = text || "";
+  }
+
+  async function loadCurrentPlace() {
+    const ok = await loadPlace(false);
+    setupKeywordsForPlace();
+    renderKwChips();
+    renderRankTable();
+    renderHistSelect();
+    renderCompeteSelect();
+    renderChecklists();
+    renderReviewTrend();
+    renderHero();
+    renderSeo();
+    await sleep(900);
+    await loadFeeds(false);
+    renderSeo();
+    renderHelper();
+    renderAdsDiag();
+    renderAdsOutputs(readAdsForm());
+    renderAdsRecords();
+    renderAdsIdeas();
+    updateDynamicLinks(state.place);
+    return ok;
+  }
+
+  async function switchPlace(rawId, opts) {
+    const o = opts || {};
+    const pid = extractPlaceId(rawId);
+    if (!pid) {
+      if (!o.silent) showToast("플레이스 URL이나 숫자 ID를 확인해 주세요");
+      setStoreSwitchMsg("URL에서 플레이스 ID를 찾지 못했어요. place/숫자 형태의 주소나 숫자 ID를 입력해 주세요.");
+      return false;
+    }
+    state.placeId = pid;
+    try {
+      const url = new URL(location.href);
+      if (pid === DEFAULT_STORE.id) url.searchParams.delete("id");
+      else url.searchParams.set("id", pid);
+      url.searchParams.delete("url");
+      history.replaceState(null, "", url.pathname + (url.search || "") + (url.hash || ""));
+    } catch (e) {}
+    resetPlaceState();
+    setStoreSwitchMsg(`네이버 플레이스 ${pid} 정보를 불러오는 중…`);
+    const ok = await loadCurrentPlace();
+    if (ok) {
+      const nm = (state.place && state.place.name) || pid;
+      setStoreSwitchMsg(`‘${nm}’(플레이스 ${pid})로 전환했어요. 키워드·히스토리·광고 기록은 이 매장 전용으로 저장됩니다.`);
+      showToast(`‘${nm}’ 매장으로 전환했어요`);
+    } else {
+      setStoreSwitchMsg(`플레이스 ${pid} 정보를 불러오지 못했어요. ${state.placeMeta.error || ""}`);
+    }
+    renderStoreSearch();
+    return ok;
   }
 
   // ---------------------------------------------------------------------------
@@ -3081,6 +4074,29 @@
     $("histKwSelect").addEventListener("change", renderHist);
     $("competeLoadBtn").addEventListener("click", loadCompete);
     $("saveReviewSnapBtn").addEventListener("click", forcePushReviewSnapshot);
+
+    const storeSearchForm = $("storeSearchForm");
+    if (storeSearchForm) {
+      storeSearchForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        searchStores($("storeSearchInput").value);
+      });
+    }
+    const placeRefForm = $("placeRefForm");
+    if (placeRefForm) {
+      placeRefForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const raw = $("placeRefInput").value;
+        if (!extractPlaceId(raw)) {
+          setStoreSwitchMsg("URL에서 플레이스 ID를 찾지 못했어요. place/숫자 형태의 주소나 숫자 ID를 입력해 주세요.");
+          showToast("플레이스 URL·ID를 확인해 주세요");
+          return;
+        }
+        switchPlace(raw);
+      });
+    }
+    const resetBtn = $("resetDefaultPlaceBtn");
+    if (resetBtn) resetBtn.addEventListener("click", () => switchPlace(DEFAULT_STORE.id));
 
     const copyAll = (btnId, key, sep) => {
       const b = $(btnId);
@@ -3121,7 +4137,12 @@
   }
 
   function init() {
-    loadKeywords();
+    // 주소의 ?id= 또는 ?url= 로 처음 매장을 정한다 (기본값: 그린네일 금천점).
+    try {
+      const sp = new URL(location.href).searchParams;
+      const fromUrl = extractPlaceId(sp.get("id") || sp.get("url") || "");
+      if (fromUrl) state.placeId = fromUrl;
+    } catch (e) {}
     renderKwChips();
     renderRankTable();
     renderHistSelect();
@@ -3139,15 +4160,8 @@
 
     initEvents();
     renderHero();
-
-    (async () => {
-      await loadPlace(false);
-      await sleep(1000);
-      await loadFeeds(false);
-      renderSeo();
-      renderHelper();
-      renderAdsDiag();
-    })();
+    renderSeo();
+    loadCurrentPlace();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
